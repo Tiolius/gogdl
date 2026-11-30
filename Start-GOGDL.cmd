@@ -1,9 +1,4 @@
 @echo off
-if not exist "%~dp0.gogdl-runtime\webview\lib\Microsoft.Web.WebView2.Core.dll" (
-    echo Run Setup-GOGDL.cmd before starting GOGDL.
-    pause
-    exit /b 1
-)
 where pythonw.exe >nul 2>&1
 if not errorlevel 1 (
     start "" pythonw.exe "%~dp0gogdl_window.py"

@@ -13,7 +13,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 from gogdl_backend import Backend, PROJECT
-from gogdl_updater import install_and_restart, restart
+from gogdl_updater import ensure_runtime, install_and_restart, restart
 
 HOME = "https://gogdl.local/index.html"
 INSTANCE_NAME = r"Local\Tiolius.GOGDL.3C4D3DAB"
@@ -305,7 +305,7 @@ def set_title_bar_theme(handle, dark):
 
 
 def run():
-    runtime = PROJECT / ".gogdl-runtime"
+    runtime = ensure_runtime(PROJECT)
     sys.path.insert(0, str(runtime))
     import clr
 
@@ -338,7 +338,7 @@ def run():
     def show_window():
         nonlocal pending_update, language
         Application.EnableVisualStyles()
-        backend = Backend()
+        backend = Backend(runtime)
         language = backend.settings["language"]
 
         def label(english, russian):

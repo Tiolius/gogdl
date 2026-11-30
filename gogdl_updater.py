@@ -1,11 +1,13 @@
 """Download and install the application's GitHub main snapshot."""
 
+import hashlib
 import io
 import os
 import shutil
 import stat
 import subprocess
 import sys
+import sysconfig
 import tempfile
 from pathlib import Path
 from urllib.request import urlopen
@@ -77,6 +79,47 @@ def download_update(project):
     return changed
 
 
+def ensure_runtime(project):
+    runtime = project / ".gogdl-runtime"
+    python = Path(sys.executable)
+    if python.parent == runtime and (runtime / "pythonw.exe").is_file():
+        return runtime
+
+    requirements = project / "requirements.txt"
+    contents = requirements.read_bytes()
+    fingerprint = hashlib.sha256(contents)
+    fingerprint.update(sys.version.encode())
+    fingerprint.update(sysconfig.get_platform().encode())
+    dependencies = runtime / fingerprint.hexdigest()
+    if dependencies.is_dir():
+        return dependencies
+
+    if python.name.lower() == "pythonw.exe":
+        python = python.with_name("python.exe")
+    runtime.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="install-", dir=runtime) as work:
+        staged = Path(work) / "packages"
+        staged.mkdir()
+        result = subprocess.run(
+            [str(python), "-m", "pip", "--disable-pip-version-check", "install",
+             "--target", str(staged), "-r", str(requirements)],
+            cwd=project, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            encoding="utf-8", errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if result.returncode:
+            details = "\n".join(result.stdout.strip().splitlines()[-12:])
+            raise OSError(f"Could not install GOGDL's Python dependencies.\n\n{details}")
+        if requirements.read_bytes() != contents:
+            raise OSError("requirements.txt changed during installation. Start GOGDL again.")
+        try:
+            staged.rename(dependencies)
+        except OSError:
+            if not dependencies.is_dir():
+                raise
+    return dependencies
+
+
 def install_and_restart(project, files):
     """Apply the staged files after the application window has closed."""
     applied = []
@@ -95,6 +138,8 @@ def install_and_restart(project, files):
                     os.replace(target, backup)
                 applied.append((target, backup))
                 os.replace(work / f"new-{index}", target)
+            if "requirements.txt" in files:
+                ensure_runtime(project)
             restart(project)
         except (OSError, ValueError):
             for target, backup in reversed(applied):
@@ -115,3 +160,7 @@ def install_and_restart(project, files):
 
 def restart(project):
     subprocess.Popen([sys.executable, str(project / "gogdl_window.py")], cwd=project)
+
+
+if __name__ == "__main__":
+    ensure_runtime(Path(__file__).resolve().parent)
