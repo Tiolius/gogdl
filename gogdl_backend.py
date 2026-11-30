@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from gogdl_updater import download_update
 from gogdl_settings import DOWNLOAD_FIELDS, LOG_FIELDS, UPDATE_FIELDS, cli_options, language_codes, load_settings, save_settings, validate_settings
 
-APP_VERSION = "0.3.7"
+APP_VERSION = "0.3.8"
 APP_AUTHOR = "Evered"
 APP_VERSION_DATE = "2026-12-01"
 PROJECT = Path(__file__).resolve().parent
@@ -89,7 +89,8 @@ def read_process(process, events):
 
 
 class Backend:
-    def __init__(self):
+    def __init__(self, runtime=None):
+        self.runtime = runtime if runtime is not None else PROJECT / ".gogdl-runtime"
         self.events = queue.Queue()
         self.status = "Готово к запуску"
         try:
@@ -234,7 +235,7 @@ class Backend:
         if python.name.lower() == "pythonw.exe":
             python = python.with_name("python.exe")
         action = args[0]
-        runtime_path = str(PROJECT / ".gogdl-runtime")
+        runtime_path = str(self.runtime)
         if os.environ.get("PYTHONPATH"):
             runtime_path += os.pathsep + os.environ["PYTHONPATH"]
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=runtime_path)

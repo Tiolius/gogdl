@@ -3,8 +3,11 @@ setlocal
 cd /d "%~dp0"
 where python.exe >nul 2>&1
 if errorlevel 1 (
-    py -3 -m pip install --target ".gogdl-runtime" -r requirements.txt
+    py -3 gogdl_updater.py
 ) else (
-    python.exe -m pip install --target ".gogdl-runtime" -r requirements.txt
+    python.exe gogdl_updater.py
 )
-if errorlevel 1 pause
+if errorlevel 1 (
+    pause
+    exit /b 1
+)
