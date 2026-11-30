@@ -9,7 +9,7 @@ body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var
 .app-window > main{min-height:0;overflow:auto}
 #home > :not(.log-card){flex-shrink:0}
 header{background:var(--header);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 16px;border-bottom:1px solid var(--border)}
-main{width:100%;max-width:1150px;align-self:center;padding:12px 16px;display:flex;flex:1;flex-direction:column;gap:12px}
+main{width:100%;align-self:center;padding:12px 16px;display:flex;flex:1;flex-direction:column;gap:12px}
 .card{padding:14px;background:var(--paper);border:1px solid var(--border);border-radius:10px;min-width:0}
 h2{margin:0 0 10px;font-size:17px;line-height:1.35;font-weight:600}
 .spread h2{margin:0}
@@ -57,10 +57,10 @@ input[type=checkbox]{accent-color:var(--accent)}
 .log-card,.prefs-card{display:flex;flex:1;flex-direction:column}
 .log-card{flex:1 0 144px;min-height:0}
 pre{font:inherit;min-height:0;flex:1 1 0px;overflow:auto;margin:0;background:var(--field);padding:8px;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere}
-.prefs-card{gap:10px}
+.prefs-card{gap:10px;min-height:0}
 #tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--border);padding-bottom:7px}
 #tabs button[aria-current=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
-#settingsForm{flex:1;min-height:210px;overflow:auto}
+#settingsForm{flex:1;min-height:0;overflow:auto}
 #settingsFooter{text-align:right}
 #versionDetails{display:grid;grid-template-columns: minmax(110px, 150px) 1fr;align-self:start;gap:10px 12px;margin:4px 0;padding:12px;background:var(--panel);border:1px solid var(--border);border-radius:6px}
 #versionDetails dt{color:var(--muted)}
