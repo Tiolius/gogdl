@@ -10,6 +10,7 @@
 </head>
 <body class="app-window">
   <header><strong data-text="GOG game catalog">GOG game catalog</strong><div class="actions">
+    <button id="releaseBadge" class="primary" hidden><span class="material download-symbol" aria-hidden="true"></span><span id="releaseNumber"></span></button>
     <div id="languagePicker">
       <button id="language" type="button" title="Interface language" aria-label="Interface language" aria-expanded="false" aria-controls="languageOptions"><span class="material language-symbol" aria-hidden="true"></span></button>
       <div id="languageOptions" role="group" aria-label="Interface language" hidden>
@@ -61,6 +62,7 @@
           <dt data-text="Author">Author</dt><dd id="versionAuthor"></dd>
           <dt data-text="Version date">Version date</dt><dd><time id="versionDate"></time></dd>
         </dl>
+        <p id="releaseNotice" role="status" hidden></p>
         <button id="updateApp" class="primary"><span class="material refresh-symbol" aria-hidden="true"></span><span data-text="Update">Update</span></button>
         <p id="appUpdateStatus" class="muted" role="status"></p>
       </section>

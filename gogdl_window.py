@@ -500,6 +500,7 @@ def run():
             core.NewWindowRequested += block_popup
             core.WebMessageReceived += message
             core.Navigate(HOME)
+            backend.check_release()
             backend.load_catalog()
             backend.refresh_disk()
 

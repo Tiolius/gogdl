@@ -5,7 +5,7 @@ type Bridge = {
 type Game = [id: string, title: string, slug: string, size: number];
 type State = {
   archiveRoot: string; archiveSizes: Record<string, number>; scanning: boolean;
-  updatingApp: boolean; appUpdateStatus: string; busy: boolean; authenticating: boolean; signedIn: boolean; resume: boolean; free: string;
+  availableVersion: string; updatingApp: boolean; appUpdateStatus: string; busy: boolean; authenticating: boolean; signedIn: boolean; resume: boolean; free: string;
   awaitingLogin: boolean; loginStatus: string; catalogStatus: string; queue: [string, string][]; queueGeneration: number; log: string;
 };
 type Value = string | boolean;
@@ -47,6 +47,7 @@ const russian: Record<string, string> = {
   "Archive scan": "Результаты проверки архива", "Use archive in place": "Использовать архив на месте",
   "Add missing files to queue": "Добавить недостающие файлы в очередь", "Scanning…": "Проверка…",
   "Recognized": "Распознанные", "Missing": "Недостающие", "Unknown": "Неизвестные", "Unverifiable": "Непроверяемые",
+  "New version available": "Доступна новая версия",
   "Cancel": "Отмена", "Continue": "Продолжить", "OK": "ОК",
   "GOG game catalog": "Каталог игр GOG",
   "Settings": "Настройки", "Updates": "Обновления", "Refresh catalog": "Обновить каталог",
@@ -251,6 +252,18 @@ function renderState(next: State) {
   button("update").disabled = next.busy;
   button("settings").disabled = next.busy && !next.authenticating;
   button("stop").disabled = !next.busy || next.scanning || next.authenticating || next.updatingApp;
+  const badge = button("releaseBadge");
+  const release = next.availableVersion;
+  badge.hidden = !release;
+  badge.disabled = button("settings").disabled;
+  const notice = get("releaseNotice");
+  notice.hidden = !release;
+  if (release) {
+    notice.textContent = tr("New version available") + " " + release;
+    badge.title = notice.textContent;
+    badge.setAttribute("aria-label", notice.textContent);
+    get("releaseNumber").textContent = release;
+  }
   button("updateApp").disabled = next.busy;
   get("appUpdateStatus").textContent = translate(next.appUpdateStatus);
   get("catalogStatus").textContent = translate(next.catalogStatus);
@@ -473,6 +486,10 @@ button("showGames").onclick = () => {
   else matches.hidden = true;
 };
 button("theme").onclick = () => send("theme");
+button("releaseBadge").onclick = () => {
+  activeTab = "Версия";
+  button("settings").click();
+};
 button("settings").onclick = () => {
   if (!settings) return;
   get("preferences").hidden = false;

@@ -21,10 +21,10 @@ from fnmatch import fnmatch
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from gogdl_updater import download_update
+from gogdl_updater import available_release, download_update
 from gogdl_settings import DOWNLOAD_FIELDS, LOG_FIELDS, UPDATE_FIELDS, cli_options, language_codes, load_settings, save_settings, validate_settings
 
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.5.0"
 APP_AUTHOR = "Evered"
 APP_VERSION_DATE = "2026-12-03"
 PROJECT = Path(__file__).resolve().parent
@@ -186,6 +186,7 @@ class Backend:
         self.authenticating = False
         self.updating_app = False
         self.app_update_status = ""
+        self.available_version = ""
         self.login_state = None
         self.login_cancel = None
         self.login_status = ""
@@ -294,6 +295,7 @@ class Backend:
     def snapshot(self):
         return {
             "status": self.status, "scanning": self.scanning, "archiveRoot": self.settings["archive_root"], "busy": bool(self.scanning or self.process or self.authenticating or self.updating_app),
+            "availableVersion": self.available_version,
             "updatingApp": self.updating_app, "appUpdateStatus": self.app_update_status,
             "authenticating": self.authenticating, "awaitingLogin": bool(self.login_state),
             "loginStatus": self.login_status,
@@ -423,6 +425,12 @@ class Backend:
             except OSError:
                 pass
             self.dirty = True
+
+    def check_release(self):
+        def check():
+            self.events.put(("availableVersion", available_release(APP_VERSION)))
+
+        threading.Thread(target=check, daemon=True).start()
 
     def update_application(self):
         if self.process or self.authenticating or self.updating_app:
@@ -576,6 +584,8 @@ class Backend:
                     self.refresh_disk()
             elif kind == "resume":
                 self.resume = True
+            elif kind == "availableVersion":
+                self.available_version = value
             elif kind == "appUpdateError":
                 self.updating_app = False
                 self.status = self.app_update_status = f"Не удалось обновить GOGDL: {value}"
