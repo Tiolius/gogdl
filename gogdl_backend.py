@@ -23,9 +23,9 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from gogdl_updater import download_update
 from gogdl_settings import DOWNLOAD_FIELDS, LOG_FIELDS, UPDATE_FIELDS, cli_options, language_codes, load_settings, save_settings, validate_settings
 
-APP_VERSION = "0.3.8"
+APP_VERSION = "0.3.9"
 APP_AUTHOR = "Evered"
-APP_VERSION_DATE = "2026-12-01"
+APP_VERSION_DATE = "2026-12-02"
 PROJECT = Path(__file__).resolve().parent
 CLI = PROJECT / "gogrepoc.py"
 SETTINGS = PROJECT / "gogdl-settings.json"
@@ -240,6 +240,8 @@ class Backend:
             runtime_path += os.pathsep + os.environ["PYTHONPATH"]
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=runtime_path)
         env["GOGDL_REPORT_UPDATES" if action == "update" else "GOGDL_STRICT_DOWNLOAD"] = "1"
+        if action == "download":
+            env["GOGDL_REPLACE_DOWNLOAD"] = "1"
         try:
             self.process = subprocess.Popen(
                 [str(python), "-u", str(CLI), *args, *cli_options(LOG_FIELDS, self.settings)],
