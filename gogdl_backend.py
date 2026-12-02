@@ -14,7 +14,9 @@ import subprocess
 import sys
 import threading
 import time
+import sqlite3
 import stat
+from contextlib import contextmanager
 from collections import defaultdict, deque
 from dataclasses import asdict
 from fnmatch import fnmatch
@@ -24,7 +26,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from gogdl_updater import available_release, download_update
 from gogdl_settings import DOWNLOAD_FIELDS, LOG_FIELDS, UPDATE_FIELDS, cli_options, language_codes, load_settings, save_settings, validate_settings
 
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.6.0"
 APP_AUTHOR = "Evered"
 APP_VERSION_DATE = "2026-12-03"
 PROJECT = Path(__file__).resolve().parent
@@ -89,17 +91,73 @@ def read_process(process, events):
     events.put(("exit", process.wait()))
 
 
-def scan_archive(root, entries):
+class ScanCancelled(Exception):
+    pass
+
+
+def file_signature(meta):
+    return (meta.st_size, meta.st_mtime_ns, meta.st_ctime_ns, meta.st_dev, meta.st_ino)
+
+
+def is_redirect(meta):
+    return stat.S_ISLNK(meta.st_mode) or getattr(meta, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+
+
+@contextmanager
+def archive_cache(path, root):
+    db = None
+    try:
+        if path and not path.resolve().is_relative_to(root):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            db = sqlite3.connect(path, timeout=0.1)
+            db.execute("CREATE TABLE IF NOT EXISTS hashes (path TEXT PRIMARY KEY, signature TEXT, md5 TEXT)")
+    except (OSError, sqlite3.Error):
+        if db:
+            db.close()
+        db = None
+    try:
+        yield db
+        if db:
+            try:
+                db.commit()
+            except sqlite3.Error:
+                pass
+    finally:
+        if db:
+            db.close()
+
+
+def scan_archive(root, entries, *, cache_path=None, full=False, progress=None, cancel=None):
     from gogrepoc import hashfile
 
-    root = Path(root).resolve(strict=True)
-    if not root.is_dir():
+    started = time.monotonic()
+    root = Path(root).absolute()
+    if root.resolve(strict=True) != root or is_redirect(root.lstat()) or not root.is_dir():
         raise ValueError(str(root))
     by_size = defaultdict(lambda: defaultdict(list))
     unverifiable = []
     unchecked_names = set()
     expected = set()
+    candidates = []
+    state = dict(stage="list", candidates=0, done=0, totalBytes=0, readBytes=0, cachedBytes=0,
+                 hits=0, file="")
+    last = 0
+
+    def checkpoint():
+        if cancel and cancel.is_set():
+            raise ScanCancelled()
+
+    def publish(force=False):
+        nonlocal last
+        checkpoint()
+        now = time.monotonic()
+        if progress and (force or now - last >= 0.15):
+            last = now
+            progress(state.copy())
+
+    publish(True)
     for game, entry in entries:
+        publish()
         name, size, digest = (entry.get(field) for field in ("name", "size", "md5"))
         if not name or type(size) is not int or size < 0 or not re.fullmatch("[a-fA-F0-9]{32}", digest or ""):
             unverifiable.append(f"{game} / {name or entry.get('desc', '?')}")
@@ -119,42 +177,106 @@ def scan_archive(root, entries):
         incomplete = True
         unverifiable.append(str(error))
 
-    for directory, dirs, files in os.walk(root, onerror=failed):
-        subdirs = set(dirs)
-        for name in sorted(dirs + files):
-            path = Path(directory, name)
+    def unmatched(path):
+        target = unverifiable if path.name.casefold() in unchecked_names else unknown
+        target.append(str(path.relative_to(root)))
+
+    directories = [root]
+    while directories:
+        directory = directories.pop()
+        publish()
+        try:
+            if directory.resolve(strict=True) != directory or is_redirect(directory.lstat()):
+                unverifiable.append(str(directory.relative_to(root)))
+                continue
+            with os.scandir(directory) as children:
+                for child in children:
+                    publish()
+                    path = Path(child.path)
+                    try:
+                        meta = child.stat(follow_symlinks=False)
+                    except OSError as error:
+                        failed(error)
+                        continue
+                    if is_redirect(meta):
+                        unverifiable.append(str(path.relative_to(root)))
+                    elif stat.S_ISDIR(meta.st_mode):
+                        directories.append(path)
+                    elif not stat.S_ISREG(meta.st_mode):
+                        unverifiable.append(str(path.relative_to(root)))
+                    elif meta.st_size in by_size:
+                        candidates.append((path, file_signature(meta)))
+                        state["candidates"] += 1
+                        state["totalBytes"] += meta.st_size
+                    else:
+                        unmatched(path)
+        except OSError as error:
+            failed(error)
+
+    indexed = time.monotonic()
+    state["stage"] = "verify"
+
+    def read_chunk(count):
+        state["readBytes"] += count
+        publish()
+
+    with archive_cache(cache_path, root) as db:
+        for path, signature in candidates:
             relative = str(path.relative_to(root))
+            state["file"] = relative
+            publish(force=state["done"] == 0)
             try:
                 meta = path.lstat()
-                if stat.S_ISLNK(meta.st_mode) or getattr(meta, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-                    if name in subdirs:
-                        dirs.remove(name)
-                    unverifiable.append(relative)
-                    continue
-                if name in subdirs:
-                    continue
-                if not stat.S_ISREG(meta.st_mode):
-                    unverifiable.append(relative)
-                    continue
-                sizes = by_size.get(meta.st_size)
-                matches = sizes.get(hashfile(path), []) if sizes else []
+                if is_redirect(meta) or path.resolve(strict=True) != path or file_signature(meta) != signature:
+                    raise OSError(relative)
+                key = os.path.normcase(str(path))
+                stamp = json.dumps(signature)
+                digest = None
+                if db and not full:
+                    try:
+                        row = db.execute("SELECT md5 FROM hashes WHERE path=? AND signature=?", (key, stamp)).fetchone()
+                        if row and isinstance(row[0], str) and re.fullmatch("[0-9a-f]{32}", row[0]):
+                            digest = row[0]
+                    except sqlite3.Error:
+                        pass
+                cached = digest is not None
+                if not cached:
+                    with path.open("rb") as stream:
+                        if file_signature(os.fstat(stream.fileno())) != signature:
+                            raise OSError(relative)
+                        digest = hashfile(stream, blocksize=1024 * 1024, on_chunk=read_chunk)
+                        if file_signature(os.fstat(stream.fileno())) != signature:
+                            raise OSError(relative)
+                checkpoint()
+                if path.resolve(strict=True) != path or file_signature(path.lstat()) != signature:
+                    raise OSError(relative)
+                if cached:
+                    state["hits"] += 1
+                    state["cachedBytes"] += signature[0]
+                elif db:
+                    try:
+                        db.execute("INSERT OR REPLACE INTO hashes VALUES (?, ?, ?)", (key, stamp, digest))
+                    except sqlite3.Error:
+                        pass
+                matches = by_size[signature[0]].get(digest, [])
+                if matches:
+                    recognized.extend((relative, game, name) for game, name, _, _ in matches)
+                    found.update(matches)
+                else:
+                    unmatched(path)
             except OSError as error:
                 failed(error)
-                continue
-            if matches:
-                for key in matches:
-                    recognized.append((relative, key[0], key[1]))
-                found.update(matches)
-            elif name.casefold() in unchecked_names:
-                unverifiable.append(relative)
-            else:
-                unknown.append(relative)
+            state["done"] += 1
+        publish(True)
+
     missing = sorted(expected - found)
     if incomplete:
         unverifiable.extend(f"{game} / {name}" for game, name, _, _ in missing)
         missing = []
+    metrics = dict(indexSeconds=indexed - started, verifySeconds=time.monotonic() - indexed,
+                   readBytes=state["readBytes"], hits=state["hits"], candidates=len(candidates))
     return dict(root=str(root), recognized=sorted(recognized), unknown=sorted(unknown),
-                unverifiable=sorted(set(unverifiable)), missing=missing)
+                unverifiable=sorted(set(unverifiable)), missing=missing, metrics=metrics)
 
 
 class Backend:
@@ -174,6 +296,8 @@ class Backend:
         self.pending = {}
         self.archive_queue = {}
         self.archive_preview = None
+        self.scan_cancel = None
+        self.scan_progress = None
         self.scanning = False
         self.checked = {}
         self.process = None
@@ -260,23 +384,41 @@ class Backend:
                 sizes[name] = max(sizes.get(name, 0), size)
         return sum(sizes.values())
 
-    def scan(self, root):
+    def scan(self, root, full=False):
         if self.snapshot()["busy"]:
             return
         if not self.catalog:
             raise ValueError("Сначала обновите каталог")
-        entries = [(game_id, entry) for game_id, game in self.catalog.items() if self.allowed(game_id)
-                   for entry in self.download_entries(game)]
+        catalog = self.catalog
         self.scanning = self.dirty = True
         self.archive_preview = None
+        token = self.scan_cancel = threading.Event()
+        self.scan_progress = None
+
+        def emit(kind, data):
+            self.events.put((kind, (token, data)))
 
         def read():
             try:
-                self.events.put(("archive", scan_archive(root, entries)))
+                entries = ((game_id, entry) for game_id, game in catalog.items() if self.allowed(game_id)
+                           for entry in self.download_entries(game))
+                cache_dir = Path(os.getenv("LOCALAPPDATA") or os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache")
+                report = scan_archive(root, entries, cache_path=cache_dir / "GOGDL" / "archive-md5.sqlite",
+                                      full=full, progress=lambda data: emit("scanProgress", data), cancel=token)
+                emit("archive", report)
+            except ScanCancelled:
+                return
             except (ImportError, OSError, ValueError, TypeError, RuntimeError) as error:
-                self.events.put(("archiveError", str(error)))
+                emit("archiveError", str(error))
 
         threading.Thread(target=read, daemon=True).start()
+
+    def cancel_scan(self):
+        if self.scan_cancel:
+            self.scan_cancel.set()
+            self.scan_cancel = self.scan_progress = None
+            self.scanning = False
+            self.dirty = True
 
     def attach_archive(self, queue_missing):
         report = self.archive_preview
@@ -294,7 +436,7 @@ class Backend:
 
     def snapshot(self):
         return {
-            "status": self.status, "scanning": self.scanning, "archiveRoot": self.settings["archive_root"], "busy": bool(self.scanning or self.process or self.authenticating or self.updating_app),
+            "status": self.status, "scanning": self.scanning, "scanProgress": self.scan_progress, "archiveRoot": self.settings["archive_root"], "busy": bool(self.scanning or self.process or self.authenticating or self.updating_app),
             "availableVersion": self.available_version,
             "updatingApp": self.updating_app, "appUpdateStatus": self.app_update_status,
             "authenticating": self.authenticating, "awaitingLogin": bool(self.login_state),
@@ -567,7 +709,14 @@ class Backend:
                 self.logs.append(value)
             elif kind == "game":
                 self.checked[value[0]] = value[1]
-            elif kind in ("archive", "archiveError"):
+            elif kind in ("scanProgress", "archive", "archiveError"):
+                token, value = value
+                if token is not self.scan_cancel:
+                    continue
+                if kind == "scanProgress":
+                    self.scan_progress = value
+                    continue
+                self.scan_cancel = self.scan_progress = None
                 self.scanning = False
                 self.archive_preview = value if kind == "archive" else None
                 self.messages.append(("archive" if kind == "archive" else "error", value))

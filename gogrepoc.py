@@ -27,6 +27,7 @@ import ast
 import pprint
 import time
 import zipfile
+from contextlib import nullcontext
 import hashlib
 import getpass
 import json
@@ -795,11 +796,13 @@ def hashstream(stream,start,end):
         raise
     return hasher.hexdigest()
 
-def hashfile(path, blocksize=65536):
+def hashfile(path, blocksize=65536, on_chunk=None):
     digest = hashlib.md5()
-    with open(path, "rb") as stream:
+    with (nullcontext(path) if hasattr(path, "read") else open(path, "rb")) as stream:
         for chunk in iter(lambda: stream.read(blocksize), b""):
             digest.update(chunk)
+            if on_chunk:
+                on_chunk(len(chunk))
     return digest.hexdigest()
 
 

@@ -33,6 +33,9 @@ const russian = {
     "Add missing files to queue": "Добавить недостающие файлы в очередь", "Scanning…": "Проверка…",
     "Recognized": "Распознанные", "Missing": "Недостающие", "Unknown": "Неизвестные", "Unverifiable": "Непроверяемые",
     "New version available": "Доступна новая версия",
+    "Full verification": "Полная проверка", "Listing files": "Сбор списка файлов",
+    "Verifying files": "Проверка файлов", "Candidates": "Кандидаты", "Read": "Прочитано",
+    "Cache hits": "Из кэша", "Indexing": "Обход и индексация", "Reading / MD5": "Чтение / MD5", "s": "с",
     "Cancel": "Отмена", "Continue": "Продолжить", "OK": "ОК",
     "GOG game catalog": "Каталог игр GOG",
     "Settings": "Настройки", "Updates": "Обновления", "Refresh catalog": "Обновить каталог",
@@ -228,6 +231,25 @@ function renderState(next) {
     state = next;
     if (old && old.queueGeneration !== next.queueGeneration)
         selected.clear();
+    get("fullScan").disabled = next.busy;
+    get("scanPanel").hidden = !next.scanning;
+    if (next.scanning) {
+        const scan = next.scanProgress;
+        const verifying = scan?.stage === "verify";
+        const bar = get("scanBar");
+        get("scanStage").textContent = tr(verifying ? "Verifying files" : "Listing files");
+        get("scanCounts").textContent = tr("Candidates") + ": " + (verifying ? scan.done + " / " : "") + (scan?.candidates ?? 0);
+        if (verifying) {
+            const total = scan.totalBytes - scan.cachedBytes;
+            bar.max = Math.max(1, total);
+            bar.value = total ? scan.readBytes : Number(scan.done === scan.candidates);
+            get("scanCounts").textContent += " · " + tr("Read") + ": " + size(scan.readBytes) + " / " + size(total)
+                + " · " + tr("Cache hits") + ": " + scan.hits;
+        }
+        else
+            bar.removeAttribute("value");
+        get("scanFile").textContent = scan?.file ?? "";
+    }
     button("scanArchive").disabled = next.busy || !games.length;
     button("scanArchive").textContent = tr(next.scanning ? "Scanning…" : "Connect existing archive");
     button("openArchive").hidden = !next.archiveRoot;
@@ -535,7 +557,8 @@ button("save").onclick = () => send("settings", draft);
 button("update").onclick = () => send("update");
 const archiveDialog = get("archiveDialog");
 const queueMissing = get("queueMissing");
-button("scanArchive").onclick = () => send("scanArchive");
+button("scanArchive").onclick = () => send("scanArchive", get("fullScan").checked);
+button("cancelScan").onclick = () => send("cancelScan");
 button("openArchive").onclick = () => send("openArchive");
 button("cancelArchive").onclick = () => archiveDialog.close();
 button("attachArchive").onclick = () => {
@@ -560,6 +583,15 @@ bridge.addEventListener("message", event => {
         queueMissing.parentElement.hidden = attached;
         get("archiveTitle").textContent = tr(attached ? "Open archive" : "Archive scan");
         get("archivePath").textContent = data.root;
+        const metrics = data.metrics;
+        get("scanMetrics").hidden = !metrics;
+        if (metrics) {
+            const seconds = (n) => n.toLocaleString(locale(), { maximumFractionDigits: 3 }) + " " + tr("s");
+            get("scanMetrics").textContent = [
+                tr("Indexing") + ": " + seconds(metrics.indexSeconds), tr("Reading / MD5") + ": " + seconds(metrics.verifySeconds),
+                tr("Read") + ": " + size(metrics.readBytes), tr("Cache hits") + ": " + metrics.hits + " / " + metrics.candidates,
+            ].join(" · ");
+        }
         const groups = [
             ["Recognized", data.recognized.map(([path, game, name]) => path + " → " + game + " / " + name)],
             ["Missing", (data.missing ?? []).map(([game, name]) => game + " / " + name)],

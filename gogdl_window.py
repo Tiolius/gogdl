@@ -451,6 +451,8 @@ def run():
                         source = (root / matches[value][0]).resolve(strict=True)
                         if source.is_relative_to(root) and source.is_file():
                             os.startfile(source.parent)
+                elif action == "cancelScan":
+                    backend.cancel_scan()
                 elif action in ("browse", "scanArchive"):
                     picker = FolderBrowserDialog()
                     try:
@@ -459,7 +461,7 @@ def run():
                         picker.ShowNewFolderButton = action == "browse"
                         if picker.ShowDialog(form) == DialogResult.OK:
                             if action == "scanArchive":
-                                backend.scan(str(picker.SelectedPath))
+                                backend.scan(str(picker.SelectedPath), full=value is True)
                             else:
                                 push("destination", picker.SelectedPath)
                     finally:
