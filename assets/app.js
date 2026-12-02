@@ -33,6 +33,13 @@ const russian = {
     "Add missing files to queue": "Добавить недостающие файлы в очередь", "Scanning…": "Проверка…",
     "Recognized": "Распознанные", "Missing": "Недостающие", "Unknown": "Неизвестные", "Unverifiable": "Непроверяемые",
     "New version available": "Доступна новая версия",
+    "Catalog": "Каталог", "Downloads": "Загрузки", "Library": "Библиотека", "Games": "Игры",
+    "GOG catalog": "Каталог GOG", "No recognized installers in this archive": "В архиве нет распознанных установщиков",
+    "Connect an archive in Catalog to see its installers": "Подключите архив в каталоге, чтобы увидеть его установщики",
+    "Installer archive": "Архив установщиков", "No folder connected": "Папка не подключена",
+    "Choose folder…": "Выбрать папку…", "Change folder…": "Сменить папку…", "Open folder": "Открыть папку",
+    "Scan again": "Проверить снова", "Recognized files": "Распознанные файлы",
+    "Full verification without cache": "Полная проверка без кэша",
     "Full verification": "Полная проверка", "Listing files": "Сбор списка файлов",
     "Verifying files": "Проверка файлов", "Candidates": "Кандидаты", "Read": "Прочитано",
     "Cache hits": "Из кэша", "Indexing": "Обход и индексация", "Reading / MD5": "Чтение / MD5", "s": "с",
@@ -178,7 +185,7 @@ function localizePage() {
     document.querySelectorAll("[data-text]").forEach(element => {
         element.textContent = tr(element.dataset.text ?? "");
     });
-    for (const [id, label] of [["queue", "Updates list"], ["showGames", "Show games"], ["tabs", "Settings sections"], ["search", "Search by title or ID"]]) {
+    for (const [id, label] of [["queue", "Updates list"], ["tabs", "Settings sections"], ["search", "Search by title or ID"]]) {
         get(id).setAttribute("aria-label", tr(label));
     }
     search.placeholder = tr("Search by title or ID");
@@ -251,9 +258,18 @@ function renderState(next) {
         get("scanFile").textContent = scan?.file ?? "";
     }
     button("scanArchive").disabled = next.busy || !games.length;
-    button("scanArchive").textContent = tr(next.scanning ? "Scanning…" : "Connect existing archive");
-    button("openArchive").hidden = !next.archiveRoot;
-    button("openArchive").title = next.archiveRoot;
+    get("archiveControls").hidden = next.scanning;
+    get("archiveMode").hidden = next.scanning;
+    const path = get("connectedPath");
+    path.textContent = next.archiveRoot || tr("No folder connected");
+    path.title = next.archiveRoot;
+    button("scanArchive").textContent = tr(next.archiveRoot ? "Change folder…" : "Choose folder…");
+    button("openArchiveFolder").hidden = !next.archiveRoot;
+    button("rescanArchive").hidden = !next.archiveRoot;
+    button("rescanArchive").disabled = button("scanArchive").disabled;
+    get("downloadStatus").textContent = translate(next.status);
+    if (currentPage === "library" && (next.archiveRoot !== old?.archiveRoot || next.queueGeneration !== old?.queueGeneration))
+        loadLibrary();
     button("update").disabled = next.busy;
     button("settings").disabled = next.busy && !next.authenticating;
     button("stop").disabled = !next.busy || next.scanning || next.authenticating || next.updatingApp;
@@ -328,11 +344,16 @@ function showMatches(query) {
     const filtered = games.filter(([id, title, slug]) => id.includes(filter) || title.toLocaleLowerCase().includes(filter) || slug.toLocaleLowerCase().includes(filter));
     matches.replaceChildren(...filtered.map(game => {
         const option = document.createElement("button");
-        option.textContent = game[1];
+        const title = document.createElement("span");
+        title.textContent = game[1];
+        const amount = document.createElement("small");
+        amount.textContent = size(game[3]);
+        option.append(title, amount);
+        option.setAttribute("aria-pressed", String(selectedGame?.[0] === game[0]));
         option.onclick = () => {
             selectedGame = game;
-            search.value = game[1];
-            matches.hidden = true;
+            matches.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+            option.setAttribute("aria-pressed", "true");
             refreshSelection();
         };
         option.onkeydown = event => {
@@ -471,58 +492,87 @@ function renderSettings() {
         form.append(row);
     }
 }
+let currentPage = "home";
+let previousPage = "home";
+const pageTitles = { home: "GOG catalog", downloads: "Downloads", library: "Library", preferences: "Settings" };
+let libraryRows = [];
+function renderLibrary() {
+    const message = get("libraryMessage");
+    message.textContent = state?.archiveRoot || tr("Connect an archive in Catalog to see its installers");
+    if (state?.archiveRoot && !libraryRows.length)
+        message.textContent += " · " + tr("No recognized installers in this archive");
+    get("libraryFiles").replaceChildren(...libraryRows.map(([path, game, name], index) => {
+        const row = document.createElement("li");
+        const file = document.createElement("span");
+        file.textContent = path;
+        const detail = document.createElement("small");
+        detail.textContent = game + " / " + name;
+        file.append(detail);
+        const open = document.createElement("button");
+        open.textContent = tr("Show folder");
+        open.onclick = () => send("showArchiveFile", index);
+        row.append(file, open);
+        return row;
+    }));
+}
+function loadLibrary() {
+    libraryRows = [];
+    renderLibrary();
+    if (state?.archiveRoot)
+        send("openArchive");
+}
+function navigate(page) {
+    if (page === "preferences" && currentPage !== page)
+        previousPage = currentPage;
+    currentPage = page;
+    get("sidebar").querySelectorAll("button").forEach(control => {
+        const active = control.dataset.page === page;
+        get(control.dataset.page).hidden = !active;
+        if (active)
+            control.setAttribute("aria-current", "page");
+        else
+            control.removeAttribute("aria-current");
+    });
+    get("pageHeading").textContent = tr(pageTitles[currentPage]);
+    get("catalogStatus").hidden = page !== "home";
+    if (page === "preferences")
+        renderSettings();
+    if (page === "library")
+        loadLibrary();
+}
+get("sidebar").querySelectorAll("button").forEach(control => {
+    control.onclick = () => navigate(control.dataset.page);
+});
 function closeSettings() {
-    get("preferences").hidden = true;
-    get("home").hidden = false;
     draft = {};
-    button("settings").focus();
+    navigate(previousPage);
+    get("sidebar").querySelector('[aria-current="page"]')?.focus();
 }
 search.oninput = () => { selectedGame = undefined; showMatches(search.value); refreshSelection(); };
 search.onkeydown = event => {
     if (event.key === "ArrowDown") {
         event.preventDefault();
-        if (matches.hidden)
-            showMatches(selectedGame ? "" : search.value);
         matches.querySelector("button")?.focus();
     }
 };
 document.addEventListener("click", event => {
-    if (!event.target.closest(".field"))
-        matches.hidden = true;
     if (!languageOptions.hidden && !languagePicker.contains(event.target))
         showLanguageOptions(false);
 });
 document.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || appDialog.open)
+    if (event.key !== "Escape" || appDialog.open || archiveDialog.open)
         return;
     if (!languageOptions.hidden) {
         showLanguageOptions(false);
         languageButton.focus();
     }
-    else if (!matches.hidden) {
-        matches.hidden = true;
-        search.focus();
-    }
     else if (!get("preferences").hidden)
         closeSettings();
 });
-button("showGames").onclick = () => {
-    if (matches.hidden)
-        showMatches(selectedGame ? "" : search.value);
-    else
-        matches.hidden = true;
-};
 button("theme").onclick = () => send("theme");
 button("releaseBadge").onclick = () => {
     activeTab = "Версия";
     button("settings").click();
-};
-button("settings").onclick = () => {
-    if (!settings)
-        return;
-    get("preferences").hidden = false;
-    get("home").hidden = true;
-    renderSettings();
 };
 function showLanguageOptions(open) {
     languageOptions.hidden = !open;
@@ -558,8 +608,9 @@ button("update").onclick = () => send("update");
 const archiveDialog = get("archiveDialog");
 const queueMissing = get("queueMissing");
 button("scanArchive").onclick = () => send("scanArchive", get("fullScan").checked);
+button("rescanArchive").onclick = () => send("rescanArchive", get("fullScan").checked);
+button("openArchiveFolder").onclick = () => send("openArchiveFolder");
 button("cancelScan").onclick = () => send("cancelScan");
-button("openArchive").onclick = () => send("openArchive");
 button("cancelArchive").onclick = () => archiveDialog.close();
 button("attachArchive").onclick = () => {
     send("attachArchive", queueMissing.checked);
@@ -577,11 +628,12 @@ bridge.addEventListener("message", event => {
     const { kind, data } = JSON.parse(event.data);
     if (kind === "state")
         renderState(data);
-    else if (kind === "archive" || kind === "archiveLibrary") {
-        const attached = kind === "archiveLibrary";
-        button("attachArchive").hidden = attached;
-        queueMissing.parentElement.hidden = attached;
-        get("archiveTitle").textContent = tr(attached ? "Open archive" : "Archive scan");
+    else if (kind === "archiveLibrary") {
+        libraryRows = data.recognized;
+        if (currentPage === "library")
+            renderLibrary();
+    }
+    else if (kind === "archive") {
         get("archivePath").textContent = data.root;
         const metrics = data.metrics;
         get("scanMetrics").hidden = !metrics;
@@ -597,22 +649,12 @@ bridge.addEventListener("message", event => {
             ["Missing", (data.missing ?? []).map(([game, name]) => game + " / " + name)],
             ["Unknown", data.unknown], ["Unverifiable", data.unverifiable],
         ];
-        get("archiveResults").replaceChildren(...groups.slice(0, attached ? 1 : groups.length).map(([title, rows]) => {
+        get("archiveResults").replaceChildren(...groups.map(([title, rows]) => {
             const detail = document.createElement("details");
             const heading = document.createElement("summary");
             heading.textContent = tr(title) + " (" + rows.length + ")";
             const list = document.createElement("pre");
-            if (attached) {
-                detail.open = true;
-                rows.forEach((row, index) => {
-                    const show = document.createElement("button");
-                    show.textContent = tr("Show folder");
-                    show.onclick = () => send("showArchiveFile", index);
-                    list.append(row, " ", show, "\n");
-                });
-            }
-            else
-                list.textContent = rows.join("\n");
+            list.textContent = rows.join("\n");
             detail.append(heading, list);
             return detail;
         }));
@@ -624,13 +666,16 @@ bridge.addEventListener("message", event => {
         games = data;
         if (selectedGame)
             selectedGame = games.find(game => game[0] === selectedGame?.[0]);
-        if (!matches.hidden)
-            showMatches(search.value);
+        showMatches(search.value);
         refreshSelection();
     }
     else if (kind === "settings" || kind === "settingsSaved") {
         settings = data;
         localizePage();
+        get("pageHeading").textContent = tr(pageTitles[currentPage]);
+        showMatches(search.value);
+        if (currentPage === "library")
+            renderLibrary();
         if (state) {
             lastLog = "";
             renderState(state);

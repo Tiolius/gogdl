@@ -9,7 +9,13 @@
   <script type="module" src="app.js"></script>
 </head>
 <body class="app-window">
-  <header><strong data-text="GOG game catalog">GOG game catalog</strong><div class="actions">
+  <aside><strong class="brand">GOGDL</strong><nav id="sidebar">
+      <button id="navCatalog" data-page="home" aria-controls="home" aria-current="page"><span class="material catalog-symbol" aria-hidden="true"></span><span data-text="Catalog">Catalog</span></button>
+      <button id="navDownloads" data-page="downloads" aria-controls="downloads"><span class="material download-symbol" aria-hidden="true"></span><span data-text="Downloads">Downloads</span></button>
+      <button id="navLibrary" data-page="library" aria-controls="library"><span class="material folder-symbol" aria-hidden="true"></span><span data-text="Library">Library</span></button>
+      <button id="settings" data-page="preferences" aria-controls="preferences"><span class="material settings-symbol" aria-hidden="true"></span><span data-text="Settings">Settings</span></button>
+    </nav></aside>
+  <header><div class="page-heading"><h1 id="pageHeading">GOG catalog</h1><span id="catalogStatus" class="muted"></span></div><div class="actions">
     <button id="releaseBadge" class="primary" hidden><span class="material download-symbol" aria-hidden="true"></span><span id="releaseNumber"></span></button>
     <div id="languagePicker">
       <button id="language" type="button" title="Interface language" aria-label="Interface language" aria-expanded="false" aria-controls="languageOptions"><span class="material language-symbol" aria-hidden="true"></span></button>
@@ -19,44 +25,58 @@
       </div>
     </div>
     <button id="theme" title="Toggle theme" aria-label="Toggle theme"><span class="material theme-symbol" aria-hidden="true"></span></button>
-    <button id="settings"><span class="material settings-symbol" aria-hidden="true"></span><span data-text="Settings">Settings</span></button>
   </div></header>
   <main id="home">
-    <section class="card queue-card">
-      <div class="spread"><h2 data-text="Updates">Updates</h2><button id="update" class="primary"><span class="material refresh-symbol" aria-hidden="true"></span><span data-text="Refresh catalog">Refresh catalog</span></button></div>
-      <p id="queueHint" class="muted" data-text="Refresh the catalog first">Refresh the catalog first</p>
-      <div id="queue" aria-label="Updates list"></div>
-      <div class="spread queue-actions"><p id="queueSize" class="metric" data-text="Selected size: 0 B">Selected size: 0 B</p><button id="downloadQueue" class="primary" disabled><span class="material download-symbol" aria-hidden="true"></span><span data-text="Download selected">Download selected</span></button></div>
-    </section>
-    <section class="card search-card">
-      <div class="spread search-heading">
-        <h2 data-text="Download one game">Download one game</h2>
-        <p id="catalogStatus" class="muted" data-text="Reading catalog…">Reading catalog…</p>
+    <section id="archiveCard" class="card" aria-labelledby="archiveHeading">
+      <div class="spread">
+        <h2 id="archiveHeading" data-text="Installer archive">Installer archive</h2>
+        <label id="archiveMode"><input type="checkbox" id="fullScan"> <span data-text="Full verification without cache">Full verification without cache</span></label>
       </div>
-      <div class="actions">
-        <div class="field">
-          <input id="search" type="search" placeholder="Search by title or ID" autocomplete="off" aria-label="Search by title or ID">
-          <button id="showGames" aria-label="Show games"><span class="material expand-symbol" aria-hidden="true"></span></button>
-          <div id="matches" hidden></div>
+      <div id="archiveControls">
+        <p id="connectedPath" class="muted" data-text="No folder connected">No folder connected</p>
+        <div class="actions">
+          <button id="scanArchive" data-text="Choose folder…">Choose folder…</button>
+          <button id="openArchiveFolder" data-text="Open folder" hidden>Open folder</button>
+          <button id="rescanArchive" class="primary" data-text="Scan again" hidden>Scan again</button>
         </div>
-        <button id="downloadGame" class="primary" disabled><span class="material download-symbol" aria-hidden="true"></span><span data-text="Download game">Download game</span></button>
       </div>
-      <div class="spread"><p id="gameSize" class="metric"></p></div>
-    </section>
-    <section class="card log-card"><h2 data-text="Activity log">Activity log</h2><pre id="log" tabindex="0"></pre></section>
-    <section id="scanPanel" class="card" hidden>
+    <div id="scanPanel" hidden>
       <div class="spread"><strong id="scanStage"></strong><button id="cancelScan" data-text="Cancel">Cancel</button></div>
       <p id="scanCounts"></p>
       <progress id="scanBar" aria-labelledby="scanStage"></progress>
       <p id="scanFile"></p>
+    </div>
     </section>
+    <section class="card search-card">
+      <div class="spread search-heading"><h2 data-text="Games">Games</h2><button id="update" class="primary"><span class="material refresh-symbol" aria-hidden="true"></span><span data-text="Refresh catalog">Refresh catalog</span></button></div>
+      <div class="actions">
+        <div class="field">
+          <input id="search" type="search" placeholder="Search by title or ID" autocomplete="off" aria-label="Search by title or ID">
+        </div>
+        <button id="downloadGame" class="primary" disabled><span class="material download-symbol" aria-hidden="true"></span><span data-text="Download game">Download game</span></button>
+      </div>
+      <div id="matches"></div>
+      <div class="spread"><p id="gameSize" class="metric"></p></div>
+    </section>
+  </main>
+  <main id="downloads" hidden>
+    <section class="card queue-card">
+      <div class="spread"><h2 data-text="Updates">Updates</h2></div>
+      <p id="queueHint" class="muted" data-text="Refresh the catalog first">Refresh the catalog first</p>
+      <div id="queue" aria-label="Updates list"></div>
+      <div class="spread queue-actions"><p id="queueSize" class="metric" data-text="Selected size: 0 B">Selected size: 0 B</p><button id="downloadQueue" class="primary" disabled><span class="material download-symbol" aria-hidden="true"></span><span data-text="Download selected">Download selected</span></button></div>
+    </section>
+    <p id="downloadStatus" role="status"></p>
+    <section class="card log-card"><h2 data-text="Activity log">Activity log</h2><pre id="log" tabindex="0"></pre></section>
     <footer class="spread">
       <button id="stop" disabled><span class="material stop-symbol" aria-hidden="true"></span><span data-text="Stop">Stop</span></button>
-      <label><input type="checkbox" id="fullScan"> <span data-text="Full verification">Full verification</span></label>
-      <button id="scanArchive" data-text="Connect existing archive">Connect existing archive</button>
-      <button id="openArchive" data-text="Open archive" hidden>Open archive</button>
       <button id="openFolder"><span class="material folder-symbol" aria-hidden="true"></span><span data-text="Open project folder">Open project folder</span></button>
     </footer>
+  </main>
+  <main id="library" hidden>
+    <section class="card"><h2 data-text="Recognized files">Recognized files</h2>
+      <p id="libraryMessage" class="muted"></p><ul id="libraryFiles"></ul>
+    </section>
   </main>
   <main id="preferences" hidden>
     <section class="card prefs-card">

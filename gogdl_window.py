@@ -451,6 +451,14 @@ def run():
                         source = (root / matches[value][0]).resolve(strict=True)
                         if source.is_relative_to(root) and source.is_file():
                             os.startfile(source.parent)
+                elif action == "rescanArchive" and backend.settings["archive_root"]:
+                    backend.scan(backend.settings["archive_root"], full=value is True)
+                elif action == "openArchiveFolder" and backend.settings["archive_root"]:
+                    folder = Path(backend.settings["archive_root"])
+                    if folder.is_dir():
+                        os.startfile(folder)
+                    else:
+                        raise FileNotFoundError(str(folder))
                 elif action == "cancelScan":
                     backend.cancel_scan()
                 elif action in ("browse", "scanArchive"):

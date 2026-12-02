@@ -96,3 +96,36 @@ pre{font:inherit;min-height:0;flex:1 1 0px;overflow:auto;margin:0;background:var
 #scanPanel progress { width: 100%; accent-color: var(--accent); }
 #scanFile { overflow-wrap: anywhere; }
 #home footer { flex-wrap: wrap; }
+
+#archiveMode { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+#archiveControls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 7px; }
+#connectedPath { flex: 1 1 12rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#archiveControls .actions { flex-wrap: wrap; }
+#scanPanel { margin-top: 8px; }
+
+.app-window { display:grid; grid-template-columns:170px minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+.app-window > aside { grid-area:1/1/3/2; background:var(--header); border-right:1px solid var(--border); padding:18px 10px; }
+.brand { display:block; margin:0 10px 24px; font-size:20px; letter-spacing:.03em; }
+#sidebar { display:grid; gap:4px; }
+#sidebar button { justify-content:flex-start; gap:11px; min-height:40px; border-color:transparent; }
+#sidebar button[aria-current=page] { background:var(--primary); color:var(--on-primary); font-weight:600; }
+.catalog-symbol { background:linear-gradient(currentColor 0 0) top left,linear-gradient(currentColor 0 0) top right,linear-gradient(currentColor 0 0) bottom left,linear-gradient(currentColor 0 0) bottom right; background-size:43% 43%; background-repeat:no-repeat; mask:none; }
+.app-window > header { grid-area:1/2; flex-wrap:wrap; }
+.page-heading { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; }
+.page-heading h1 { font-size:1.3rem; margin:0; }
+.app-window > main { grid-area:2/2; align-self:stretch; min-width:0; }
+#matches { position:static; max-height:none; border:0; box-shadow:none; margin-top:10px; }
+#matches button,#libraryFiles li { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:9px; border-bottom:1px solid var(--border); }
+#matches button[aria-pressed=true] { background:var(--primary); color:var(--on-primary); }
+#matches small,#libraryFiles small { color:var(--muted); }
+#matches button:focus-visible { outline-offset:-2px; }
+#libraryFiles { padding:0; margin:0; }
+#libraryFiles small { display:block; }
+#libraryFiles li span,#libraryMessage { overflow-wrap:anywhere; }
+#downloads footer { flex-wrap:wrap; }
+@media(max-width:760px) {
+  .app-window { grid-template-columns:116px minmax(0,1fr); }
+  .app-window > aside { padding:12px 4px; }
+  #sidebar button { padding-inline:6px; gap:5px; font-size:13px; }
+  .setting { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+}
