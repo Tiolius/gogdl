@@ -25,6 +25,8 @@ jobs:
         with:
           python-version: '3.13.12'
           architecture: x64
+      - name: Test stable-release retention without network access
+        run: python -m unittest discover -s tests -p test_release_retention.py
       - name: Read the application version
         id: version
         shell: powershell
@@ -52,10 +54,15 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - uses: actions/download-artifact@v7
         with:
           name: gogdl-windows-${{ github.run_attempt }}
       - name: Publish the Windows release
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -84,3 +91,10 @@ jobs:
           else
             gh release create "$tag" GOGDL-Windows-x64.zip --target "$COMMIT" --title "GOGDL $tag" --generate-notes
           fi
+          echo "created=true" >> "$GITHUB_OUTPUT"
+      - name: Verify uploaded ZIP and retain the three newest stable releases
+        if: steps.publish.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: python3 .github/scripts/retain_releases.py --apply --published-tag "v$VERSION" --artifact GOGDL-Windows-x64.zip
