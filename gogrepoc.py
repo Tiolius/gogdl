@@ -157,6 +157,7 @@ GOG_ACCOUNT_URL = r'https://www.gog.com/account'
 GOG_LOGIN_URL = r'https://login.gog.com/login_check'
 
 #GOG Galaxy URLs
+GOG_API_URL = r'https://api.gog.com'
 GOG_AUTH_URL = r'https://auth.gog.com/auth'
 GOG_TOKEN_URL = r'https://auth.gog.com/token'
 GOG_EMBED_URL = r'https://embed.gog.com'
@@ -245,7 +246,7 @@ DEFAULT_LANG_LIST = [sysLang]
 #    DEFAULT_LANG_LIST.push(DEFAULT_FALLBACK_LANG)
 
 # These file types don't have md5 data from GOG
-SKIP_MD5_FILE_EXT = ['.txt', '.zip',''] #Removed tar.gz as it can have md5s and is actually parsed as .gz so wasn't working
+SKIP_MD5_FILE_EXT = ['.txt', '.zip', '.jpg', '.pdf', '.png', '.rar', '.mp4']
 for i in range(1,21):
     n = i
     a = "." + "%03d"%n
@@ -529,46 +530,45 @@ def move_with_increment_on_clash(src,dst,count=0):
     else:
         move_with_increment_on_clash(src,dst,count+1)
     
-def load_manifest(filepath=MANIFEST_FILENAME):
-    info('loading local manifest...')
+def read_manifest(filepath):
     try:
-        with codecs.open(filepath, 'r' + universalLineEnd, 'utf-8') as r:
-#            ad = r.read().replace('{', 'AttrDict(**{').replace('}', '})')
-            ad = r.read()
-            compiledregexopen =  re.compile(r"'changelog':.*?'downloads':|({)",re.DOTALL)
-            compiledregexclose = re.compile(r"'changelog':.*?'downloads':|(})",re.DOTALL)
-            compiledregexmungeopen = re.compile(r"[AttrDict(**]+{")
-            compiledregexmungeclose = re.compile(r"}\)+")
-            
-            def myreplacementopen(m):
-                if m.group(1):
-                   return "AttrDict(**{"
-                else:
-                   return m.group(0)
-            def myreplacementclose(m):
-                if m.group(1):
-                    return "})"
-                else:
-                    return m.group(0)
-            
-            mungeDetected = compiledregexmungeopen.search(ad) 
-            if mungeDetected:
-                warn("detected AttrDict error in manifest")
-                ad = compiledregexmungeopen.sub("{",ad)
-                ad = compiledregexmungeclose.sub("}",ad)
-                warn("fixed AttrDict in manifest")                
-
-            ad =  compiledregexopen.sub(myreplacementopen,ad)
-            ad =  compiledregexclose.sub(myreplacementclose,ad)
-
-            if (sys.version_info[0] >= 3):
-                ad = re.sub(r"'size': ([0-9]+)L,",r"'size': \1,",ad)
-            db = eval(ad)
-            if (mungeDetected):
-                save_manifest(db)
-        return eval(ad)
-    except IOError:
+        with open(filepath, encoding="utf-8-sig") as manifest:
+            source = manifest.read()
+    except FileNotFoundError:
         return []
+
+    class UnwrapAttrDict(ast.NodeTransformer):
+        def visit_Call(self, node):
+            self.generic_visit(node)
+            if (isinstance(node.func, ast.Name) and node.func.id == "AttrDict"
+                    and not node.args and len(node.keywords) == 1 and node.keywords[0].arg is None
+                    and isinstance(node.keywords[0].value, ast.Dict)):
+                return node.keywords[0].value
+            return node
+
+    def as_attributes(value):
+        if isinstance(value, dict):
+            result = AttrDict()
+            result.update((key, as_attributes(entry)) for key, entry in value.items())
+            return result
+        if isinstance(value, list):
+            return [as_attributes(entry) for entry in value]
+        if isinstance(value, tuple):
+            return tuple(as_attributes(entry) for entry in value)
+        return value
+
+    try:
+        expression = ast.parse(source, mode="eval")
+    except SyntaxError:
+        # Python 2 manifests could represent installer sizes as long integers.
+        expression = ast.parse(re.sub(r"'size': ([0-9]+)L,", r"'size': \1,", source), mode="eval")
+    return as_attributes(ast.literal_eval(UnwrapAttrDict().visit(expression)))
+
+
+def load_manifest(filepath=MANIFEST_FILENAME):
+    info("loading local manifest...")
+    return read_manifest(filepath)
+
 
 def save_manifest(items,filepath=MANIFEST_FILENAME,update_md5_xml=False,delete_md5_xml=False):
     if update_md5_xml:
@@ -595,9 +595,17 @@ def save_manifest(items,filepath=MANIFEST_FILENAME,update_md5_xml=False,delete_m
                         # dir is valid game folder, check its files
                         expected_dirnames = []
                         expected_dirnames.append("downloads")
+                        expected_dirnames.append("extras")
                         for cur_dir_file in os.listdir(cur_fulldir):
                             if os.path.isdir(os.path.join(MD5_DIR_NAME, cur_dir, cur_dir_file)):
-                                if cur_dir_file not in expected_dirnames:
+                                if cur_dir_file == "extras":
+                                    extras_dir = Path(cur_fulldir) / cur_dir_file
+                                    expected = {extra.name + ".xml" for extra in all_items_by_title[cur_dir].get("extras", [])
+                                                if extra.name is not None}
+                                    for sidecar in extras_dir.glob("*.xml"):
+                                        if sidecar.is_file() and sidecar.name not in expected:
+                                            sidecar.unlink()
+                                elif cur_dir_file not in expected_dirnames:
                                     info("Removing incorrect subdirectory " + os.path.join(MD5_DIR_NAME, cur_dir, cur_dir_file))
                                     shutil.rmtree(os.path.join(MD5_DIR_NAME, cur_dir, cur_dir_file)) 
                                 else:
@@ -689,26 +697,34 @@ def save_manifest(items,filepath=MANIFEST_FILENAME,update_md5_xml=False,delete_m
                             del download.gog_data.md5_xml["text"]
                     except AttributeError:
                         pass
+            for extra in item.get("extras", []):
+                checksum = (extra.get("gog_data") or {}).get("md5_xml") or {}
+                text = checksum.get("text")
+                if text is None or extra.name is None:
+                    continue
+                if update_md5_xml:
+                    extras_dir = Path(fname) / "extras"
+                    extras_dir.mkdir(exist_ok=True)
+                    with ConditionalWriter(extras_dir / (extra.name + ".xml")) as fd_xml:
+                        fd_xml.write(text)
+                if delete_md5_xml:
+                    del checksum["text"]
             #all_md5s = glob.glob()   Can't recursive glob before 3.5 so have to do this the hardway     
                     
     save_manifest_core(items,filepath)
 
-def save_manifest_core_worker(items,filepath,hasManifestPropsItem=False):
-    tmp_path = filepath+TEMP_EXT
-    bak_path = filepath+BACKUP_EXT
+def save_manifest_core_worker(items, filepath, hasManifestPropsItem=False):
+    filepath = os.fspath(filepath)
+    tmp_path = filepath + TEMP_EXT
+    bak_path = filepath + BACKUP_EXT
+    with open(tmp_path, "w", encoding="utf-8") as manifest:
+        print("# {} games".format(len(items) - int(hasManifestPropsItem)), file=manifest)
+        pprint.pprint(items, width=123, stream=manifest)
     if os.path.exists(filepath):
-        shutil.copy(filepath,tmp_path)
-    len_adjustment = 0
-    if (hasManifestPropsItem):
-        len_adjustment = -1
-    with codecs.open(tmp_path, 'w', 'utf-8') as w:
-        print('# {} games'.format(len(items)+len_adjustment), file=w)
-        pprint.pprint(items, width=123, stream=w)
-    if os.path.exists(bak_path):
-        os.remove(bak_path)
-    if os.path.exists(filepath):
-        shutil.move(filepath,bak_path)
-    shutil.move(tmp_path,filepath)    
+        backup_tmp = bak_path + TEMP_EXT
+        shutil.copyfile(filepath, backup_tmp)
+        os.replace(backup_tmp, bak_path)
+    os.replace(tmp_path, filepath)
 
 
 def save_manifest_core(items,filepath=MANIFEST_FILENAME):    
@@ -724,16 +740,10 @@ def save_resume_manifest(items):
     info('saved resume manifest')      
  
 def load_resume_manifest(filepath=RESUME_MANIFEST_FILENAME):
-    info('loading local resume manifest...')
-    try:
-        with codecs.open(filepath, 'r' + universalLineEnd, 'utf-8') as r:
-            ad = r.read().replace('{', 'AttrDict(**{').replace('}', '})')
-            if (sys.version_info[0] >= 3):
-                ad = re.sub(r"'size': ([0-9]+)L,",r"'size': \1,",ad)
-        return eval(ad)
-    except IOError:
-        return []
-        
+    info("loading local resume manifest...")
+    return read_manifest(filepath)
+
+
 def save_config_file(items):
     info('saving config...')
     try:
@@ -1036,7 +1046,7 @@ def handle_game_updates(olditem, newitem,strict, update_downloads_strict, update
         candidate = None
         for oldExtra in olditem.extras:                    
             if (oldExtra.md5 != None):                
-                if oldExtra.md5 == oldExtra.md5 and oldExtra.size == newExtra.size:
+                if oldExtra.md5 == newExtra.md5 and oldExtra.size == newExtra.size:
                     if oldExtra.name == newExtra.name:
                         candidate = oldExtra #Match already exists
                         break #Can't be overriden so end it now
@@ -1110,15 +1120,73 @@ def handle_game_updates(olditem, newitem,strict, update_downloads_strict, update
             newExtra.force_change = True
 
 
-def fetch_chunk_tree(response, session):
+def fetch_product_download_links(session, product_id):
+    """Return GOG product API downlink resolvers indexed by their file id."""
+    if product_id is None:
+        return {}
+    response = request(session, GOG_API_URL + '/products/{}'.format(product_id),
+                       args={'expand': 'downloads,expanded_dlcs'})
+    product_data = response.json()
+    links = {}
+
+    def add_product(product):
+        slug = product.get('slug')
+        downloads = product.get('downloads') or {}
+        for category in ('installers', 'patches', 'language_packs', 'bonus_content'):
+            for download_group in downloads.get(category) or []:
+                for download_file in download_group.get('files') or []:
+                    api_downlink = download_file.get('downlink')
+                    if api_downlink and slug:
+                        file_id = urlparse(api_downlink).path.rstrip('/').split('/')[-1]
+                        links[(slug, file_id)] = api_downlink
+        for dlc in product.get('expanded_dlcs') or []:
+            add_product(dlc)
+
+    add_product(product_data)
+    return links
+
+
+def find_product_downlink(product_download_links, manual_url):
+    if not product_download_links or not manual_url:
+        return None
+    path_parts = urlparse(manual_url).path.rstrip('/').split('/')
+    if len(path_parts) < 2:
+        return None
+    return product_download_links.get((path_parts[-2], path_parts[-1]))
+
+
+def fetch_checksum_url(session, api_downlink):
+    if not api_downlink:
+        return None
+    response = request(session, api_downlink)
+    return response.json().get('checksum')
+
+
+def uses_signed_checksum_prefix(file_url):
+    query = parse_qs(urlparse(file_url).query)
+    return all(key in query for key in ('wsSecret', 'wsTime', 'prefix'))
+
+
+def fetch_chunk_tree(response, session, api_downlink=None):
+    chunk_url = None
     file_ext = os.path.splitext(urlparse(response.url).path)[1].lower()
     if file_ext not in SKIP_MD5_FILE_EXT:
         try:
-            chunk_url = append_xml_extension_to_url_path(response.url)
+            chunk_url = fetch_checksum_url(session, api_downlink)
+            if not chunk_url:
+                # Old manifests can still use the classic CDN's checksum URL.
+                if uses_signed_checksum_prefix(response.url):
+                    warn("no signed checksum URL for {}".format(
+                        unquote(urlparse(response.url).path.rsplit("/", 1)[-1])))
+                    return None
+                chunk_url = append_xml_extension_to_url_path(response.url)
             chunk_response = request(session,chunk_url)
             shelf_etree = xml.etree.ElementTree.fromstring(chunk_response.content)
             return  shelf_etree
         except requests.HTTPError as e:
+            if not chunk_url:
+                chunk_url = unquote(urlparse(response.url).path.split('/')[-1])
+                warn("invalid downlink found for {}".format(chunk_url) + " . Leading to ")
             if e.response.status_code == 404:
                 warn("no md5 data found for {}".format(chunk_url))
             else:
@@ -1151,7 +1219,7 @@ def fetch_chunk_tree(response, session):
             return None 
     return None
 
-def fetch_file_info(d, fetch_md5,save_md5_xml,updateSession):
+def fetch_file_info(d, fetch_md5,save_md5_xml,updateSession,product_api_context=None):
    # fetch file name/size
     #try:
     response= request_head(updateSession,d.href)
@@ -1176,30 +1244,77 @@ def fetch_file_info(d, fetch_md5,save_md5_xml,updateSession):
         file_ext = os.path.splitext(urlparse(response.url).path)[1].lower()
         if file_ext not in SKIP_MD5_FILE_EXT:
             try:
-                tmp_md5_url = append_xml_extension_to_url_path(response.url)
-                md5_response = request(updateSession,tmp_md5_url)
-                shelf_etree = xml.etree.ElementTree.fromstring(md5_response.content)
-                d.gog_data.md5_xml = AttrDict()
-                d.gog_data.md5_xml.tag = shelf_etree.tag
-                for key in shelf_etree.attrib.keys():
-                    d.gog_data.md5_xml[key] = shelf_etree.attrib.get(key)
-                if (save_md5_xml):    
-                    d.gog_data.md5_xml.text = md5_response.text
-                #d.gog_data.md5_xml.chunks = AttrDict()
-                #Too large need a better way to handle this
-                #for child in shelf_etree:
-                    #d.gog_data.md5_xml.chunks[child.attrib['id']] = AttrDict()
-                    #d.gog_data.md5_xml.chunks[child.attrib['id']].tag = child.tag
-                    #for key in child.attrib.keys():
-                    #    d.gog_data.md5_xml.chunks[child.attrib['id']][key] = child.attrib.get(key)
-                    #if len(child) != 0:
-                    #    warn('Unexpected MD5 Chunk Structure, please report to the maintainer')
-                d.md5 = shelf_etree.attrib['md5']
-                d.raw_updated = shelf_etree.attrib['timestamp']
-                if sys.version_info[0] < 3 :
-                    d.updated = dateutil.parser.isoparse(d.raw_updated).replace(tzinfo=pytz.utc).isoformat() #requires external modules
+                #warn(response.url)
+                api_downlink = d.gog_data.get('api_downlink')
+                uses_signed_prefix = uses_signed_checksum_prefix(response.url)
+                if not api_downlink and uses_signed_prefix and product_api_context is not None:
+                    if product_api_context.get('download_links') is None:
+                        product_api_context.download_links = fetch_product_download_links(
+                            updateSession, product_api_context.product_id)
+                    api_downlink = find_product_downlink(
+                        product_api_context.download_links, d.get('manualUrl') or d.gog_data.get('manualUrl'))
+                    if api_downlink:
+                        d.gog_data.api_downlink = api_downlink
+                    else:
+                        d.gog_data.api_downlink_fallback = True
+                        try:
+                            #We don't use root_product_id but sense checking it helps validate that we haven't just coincidentally hit a number on a link of the wrong form.
+                            root_product_id = urlparse(response.url).path.split("/")[3]
+                            product_id = urlparse(response.url).path.split("/")[4]
+                        except IndexError:
+                            root_product_id = ''
+                            product_id = ''
+                        validProductID = False
+                        try:
+                            #sense check
+                            _ = int(root_product_id)
+                            _ = int(product_id)
+                            validProductID = True
+                        except ValueError:
+                            warn("Could not determine the product ID for {}".format(d.name))
+                        if (validProductID):
+                            type = (d.get("manualUrl") or d.gog_data.get("manualUrl") or "").split("/")[-1]
+                            if "installer" in type:
+                                api_downlink = "https://api.gog.com/products/"+product_id+"/downlink/installer/" + type
+                            elif "patch" in type:
+                                api_downlink = "https://api.gog.com/products/"+product_id+"/downlink/patch/" + type
+                            else:
+                                try:
+                                    bonusID = int(type)
+                                    api_downlink = "https://api.gog.com/products/"+product_id+"/downlink/product_bonus/" + type
+                                except ValueError:
+                                    pass
+                            if api_downlink:
+                                d.gog_data.api_downlink = api_downlink
+                tmp_md5_url = fetch_checksum_url(updateSession, api_downlink)
+                if not tmp_md5_url and not uses_signed_prefix:
+                    tmp_md5_url = append_xml_extension_to_url_path(response.url)
+                if tmp_md5_url:
+                    md5_response = request(updateSession,tmp_md5_url)
+                    shelf_etree = xml.etree.ElementTree.fromstring(md5_response.content)
+                    d.gog_data.md5_xml = AttrDict()
+                    d.gog_data.md5_xml.tag = shelf_etree.tag
+                    for key in shelf_etree.attrib.keys():
+                        d.gog_data.md5_xml[key] = shelf_etree.attrib.get(key)
+                    if (save_md5_xml):
+                        d.gog_data.md5_xml.text = md5_response.text
+                    #d.gog_data.md5_xml.chunks = AttrDict()
+                    #Too large need a better way to handle this
+                    #for child in shelf_etree:
+                        #d.gog_data.md5_xml.chunks[child.attrib['id']] = AttrDict()
+                        #d.gog_data.md5_xml.chunks[child.attrib['id']].tag = child.tag
+                        #for key in child.attrib.keys():
+                        #    d.gog_data.md5_xml.chunks[child.attrib['id']][key] = child.attrib.get(key)
+                        #if len(child) != 0:
+                        #    warn('Unexpected MD5 Chunk Structure, please report to the maintainer')
+                    d.md5 = shelf_etree.attrib['md5']
+                    d.raw_updated = shelf_etree.attrib['timestamp']
+                    if sys.version_info[0] < 3 :
+                        d.updated = dateutil.parser.isoparse(d.raw_updated).replace(tzinfo=pytz.utc).isoformat() #requires external modules
+                    else:
+                        d.updated = datetime.datetime.fromisoformat(d.raw_updated).replace(tzinfo=datetime.timezone.utc).isoformat() #Standardize #Only valid after 3.7 or maybe 3.11 ? #Assumes that timezone is UTC (might actually be GMT +2 (Poland) but even if so UTC is a far more consistent approximation than local time for most of the world)
                 else:
-                    d.updated = datetime.datetime.fromisoformat(d.raw_updated).replace(tzinfo=datetime.timezone.utc).isoformat() #Standardize #Only valid after 3.7 or maybe 3.11 ? #Assumes that timezone is UTC (might actually be GMT +2 (Poland) but even if so UTC is a far more consistent approximation than local time for most of the world)
+                    warn("signed prefix required to fetch checksum data for {} but secret cannot be retrieved".format(d.name))
             except requests.HTTPError as e:
                 if e.response.status_code == 404:
                     warn("no md5 data found for {}".format(d.name))
@@ -1236,7 +1351,7 @@ def fetch_file_info(d, fetch_md5,save_md5_xml,updateSession):
         else:
             d.updated = email.utils.parsedate_to_datetime(d.raw_updated).isoformat() #Standardize
 
-def filter_downloads(out_list, downloads_list, lang_list, os_list,save_md5_xml,updateSession):
+def filter_downloads(out_list, downloads_list, lang_list, os_list,save_md5_xml,updateSession,product_api_context=None):
     """filters any downloads information against matching lang and os, translates
     them, and extends them into out_list
     """
@@ -1257,7 +1372,7 @@ def filter_downloads(out_list, downloads_list, lang_list, os_list,save_md5_xml,u
                         tempd = download['manualUrl']
                         if tempd[:10] == "/downloads":
                             tempd = "/downlink" +tempd[10:]
-                        hrefs = [GOG_HOME_URL + download['manualUrl'],GOG_HOME_URL + tempd]
+                        hrefs = [GOG_HOME_URL + download['manualUrl']] #GOG_HOME_URL + tempd (this seem to be obsolete and always return forbidden)
                         href_ds = []
                         file_info_success = False
                         md5_success = False
@@ -1301,13 +1416,20 @@ def filter_downloads(out_list, downloads_list, lang_list, os_list,save_md5_xml,u
                                 else: #Available
                                     try:
                                         #head_response = request_head(updateSession,d.href)
-                                        #with codecs.open('head_test_headers.txt', 'w', 'utf-8') as w:
+                                        #with compat_open('head_test_headers.txt', mode='w', encoding='utf-8') as w:
                                         #    w.write(str(head_response.headers))
                                         #shelf_head.etree = xml.etree.ElementTree.fromstring(head_response.content)
-                                        fetch_file_info(d, True,save_md5_xml,updateSession)
+                                        fetch_file_info(d, True,save_md5_xml,updateSession,product_api_context)
                                         file_info_success = True
-                                    except requests.HTTPError:
+                                    except requests.HTTPError as e:
                                         warn("failed to fetch %s" % (d.href))
+                                        try:
+                                            d.provisional_name = unquote(urlparse(e.response.url).path.split('/')[-1])
+                                        except Exception:
+                                            warn("failed to generate provisional name")
+                                            warn("The handled exception was:")
+                                            log_exception('')
+                                            warn("End exception report.")
                                     except Exception:
                                         warn("failed to fetch %s and because of non-HTTP Error" % (d.href))
                                         warn("The handled exception was:")
@@ -1339,7 +1461,7 @@ def filter_downloads(out_list, downloads_list, lang_list, os_list,save_md5_xml,u
     out_list.extend(filtered_downloads)
 
 
-def filter_extras(out_list, extras_list,save_md5_xml,updateSession):
+def filter_extras(out_list, extras_list,save_md5_xml,updateSession,product_api_context=None):
     """filters and translates extras information and adds them into out_list
     """
     filtered_extras = []
@@ -1348,9 +1470,10 @@ def filter_extras(out_list, extras_list,save_md5_xml,updateSession):
         tempd = extra['manualUrl']
         if tempd[:10] == "/downloads":
             tempd = "/downlink" +tempd[10:]
-        hrefs = [GOG_HOME_URL + extra['manualUrl'],GOG_HOME_URL + tempd]
+        hrefs = [GOG_HOME_URL + extra['manualUrl']] #GOG_HOME_URL + tempd (this seem to be obsolete and always return forbidden)
         href_ds = []
         file_info_success = False
+        md5_success = False
         unreleased = False
         for href in hrefs:
             if not (unreleased or file_info_success):
@@ -1367,6 +1490,7 @@ def filter_extras(out_list, extras_list,save_md5_xml,updateSession):
                              prev_verified=False,
                              old_name = None,
                              unreleased = False,
+                             md5_exempt = False,
                              gog_data = AttrDict(),
                              updated = None,
                              old_updated = None,
@@ -1388,32 +1512,49 @@ def filter_extras(out_list, extras_list,save_md5_xml,updateSession):
                 else:
                     try:
                         #head_response = request_head(updateSession,d.href)
-                        #with codecs.open('head_test_headers.txt', 'w', 'utf-8') as w:
+                        #with compat_open('head_test_headers.txt', mode='w', encoding='utf-8') as w:
                         #    w.write(str(head_response.headers))
-                        fetch_file_info(d, False,save_md5_xml,updateSession)
+                        fetch_file_info(d, True,save_md5_xml,updateSession,product_api_context)
                         file_info_success = True
-                    except requests.HTTPError:
+                    except requests.HTTPError as e:
                         warn("failed to fetch %s" % d.href)
+                        try:
+                            d.provisional_name = unquote(urlparse(e.response.url).path.split('/')[-1])
+                        except Exception:
+                            warn("failed to generate provisional name")
+                            warn("The handled exception was:")
+                            log_exception('')
+                            warn("End exception report.")
                     except Exception:
                         warn("failed to fetch %s because of non-HTTP Error" % d.href)
                         warn("The handled exception was:")
                         log_exception('')
                         warn("End exception report.")
+                    if d.md5_exempt == True or d.md5 != None:
+                        md5_success = True
                 href_ds.append([d,file_info_success])
         if unreleased:
             debug("File Not Available For Manual Download Storing Canonical Link: %s" % d.href)
             filtered_extras.append(d)
-        elif file_info_success: #Will be the current d because no more are created once we're successful
-            debug("Successfully fetched file info from %s" % d.href)
+        elif file_info_success and md5_success: #Will be the current d because no more are created once we're successful
+            debug("Successfully fetched file info and md5 from %s" % d.href)
             filtered_extras.append(d)
-        else:
-            #None worked so go with the canonical link
-            error("Could not fetch file info so using canonical link: %s" % href_ds[0][0].href)
-            filtered_extras.append(href_ds[0][0])
+        else: #Check for first file info success since all MD5s failed.
+            any_file_info_success = False
+            for href_d in href_ds:
+                if not any_file_info_success:
+                    if (href_d[1]) == True:
+                        any_file_info_success = True
+                        filtered_extras.append(href_d[0])
+                        warn("Successfully fetched file info from %s but no md5 data was available" % href_d[0].href)
+            if not any_file_info_success:
+                #None worked so go with the canonical link
+                error("Could not fetch file info so using canonical link: %s" % href_ds[0][0].href)
+                filtered_extras.append(href_ds[0][0])
     out_list.extend(filtered_extras)
 
 
-def filter_dlcs(item, dlc_list, lang_list, os_list,save_md5_xml,updateSession):
+def filter_dlcs(item, dlc_list, lang_list, os_list,save_md5_xml,updateSession,product_api_context=None):
     """filters any downloads/extras information against matching lang and os, translates
     them, and adds them to the item downloads/extras
 
@@ -1454,10 +1595,17 @@ def filter_dlcs(item, dlc_list, lang_list, os_list,save_md5_xml,updateSession):
                         item.serials[potential_title] = pserial
                     else:
                         warn('DLC serial code is unprintable for %s, storing raw',potential_title)
-        filter_downloads(item.downloads, dlc_dict['downloads'], lang_list, os_list,save_md5_xml,updateSession)
-        filter_downloads(item.galaxyDownloads, dlc_dict['galaxyDownloads'], lang_list, os_list,save_md5_xml,updateSession)
-        filter_extras(item.extras, dlc_dict['extras'],save_md5_xml,updateSession)
-        filter_dlcs(item, dlc_dict['dlcs'], lang_list, os_list,save_md5_xml,updateSession)  # recursive
+        downloads_dict = dict(dlc_dict['downloads'])
+        available_langs = list(downloads_dict.keys())
+        available_os_types = dict()
+        for available_lang in available_langs:
+                available_os_types[available_lang] =  list(downloads_dict[available_lang].keys())
+        item.available_langs[potential_title] = available_langs
+        item.available_os_types[potential_title] = available_os_types
+        filter_downloads(item.downloads, dlc_dict['downloads'], lang_list, os_list,save_md5_xml,updateSession,product_api_context)
+        filter_downloads(item.galaxyDownloads, dlc_dict['galaxyDownloads'], lang_list, os_list,save_md5_xml,updateSession,product_api_context)
+        filter_extras(item.extras, dlc_dict['extras'],save_md5_xml,updateSession,product_api_context)
+        filter_dlcs(item, dlc_dict['dlcs'], lang_list, os_list,save_md5_xml,updateSession,product_api_context)  # recursive
         
 def deDuplicateList(duplicatedList,existingItems,strictDupe):   
     deDuplicatedList = []
@@ -1554,7 +1702,14 @@ def is_numeric_id(s):
 
 def append_xml_extension_to_url_path(url):
     parsed = urlparse(url)
-    return urlunparse(parsed._replace(path = parsed.path + ".xml")).replace('%28','(').replace('%29',')') #Thanks to pasbeg
+    parsed_query = parse_qs(parsed.query)
+    try:
+        parsed_query['prefix'][0]=parsed_query['prefix'][0] + ".xml"
+        encoded_query = urlencode(parsed_query,doseq=True)
+        parsed = parsed._replace(query=encoded_query)
+    except KeyError:
+            debug("Could not locate query param 'prefix'. This is a debug output indicating the cause of following MD5 warning/errors (if any), if no such errors follow, this is not relevant (GOG is using a server for which the original/fallback server parsing works).")
+    return urlunparse(parsed._replace(path = parsed.path + ".xml")).replace('%28','(').replace('%29',')').replace('%2F','/') #Thanks to pasbeg
 
 def process_argv(argv):
     p1 = argparse.ArgumentParser(description='%s (%s)' % (__appname__, __url__), add_help=False)
@@ -2070,18 +2225,16 @@ def cmd_update(os_list, lang_list, skipknown, updateonly, partial, ids, skipids,
             resume_manifest_syntax_version = resumeprops['resume_manifest_syntax_version']
         except KeyError:
             resume_manifest_syntax_version = -1
-        if resume_manifest_syntax_version != RESUME_MANIFEST_SYNTAX_VERSION:
+        if needresume and resume_manifest_syntax_version != RESUME_MANIFEST_SYNTAX_VERSION:
             warn('Incompatible Resume Manifest Version Detected.')
-            inp = None
-            
-            while (inp not in ["D","d","A","a"]):
-                inp = input("(D)iscard incompatible manifest or (A)bort? (D/d/A/a): ")
-
-                if (inp in ["D","d"]):
+            while True:
+                answer = input("(D)iscard incompatible manifest or (A)bort? (D/d/A/a): ").lower()
+                if answer == "d":
                     warn("Discarding")
                     resumedb = None
                     needresume = False
-                elif (inp in ["A","a"]):
+                    break
+                if answer == "a":
                     warn("Aborting")
                     sys.exit()
     except Exception:
@@ -2373,10 +2526,13 @@ def cmd_update(os_list, lang_list, skipknown, updateonly, partial, ids, skipids,
                     except Exception:
                         item[key] = item_json_data[key]
             # parse json data for downloads/extras/dlcs
-            filter_downloads(item.downloads, item_json_data['downloads'], lang_list, os_list,md5xmls,updateSession)
-            filter_downloads(item.galaxyDownloads, item_json_data['galaxyDownloads'], lang_list, os_list,md5xmls,updateSession)                
-            filter_extras(item.extras, item_json_data['extras'],md5xmls,updateSession)
-            filter_dlcs(item, item_json_data['dlcs'], lang_list, os_list,md5xmls,updateSession)
+            product_context = AttrDict(product_id=item.id, download_links=None)
+            filter_downloads(item.downloads, item_json_data['downloads'], lang_list, os_list,
+                             md5xmls, updateSession, product_context)
+            filter_downloads(item.galaxyDownloads, item_json_data['galaxyDownloads'], lang_list, os_list,
+                             md5xmls, updateSession, product_context)
+            filter_extras(item.extras, item_json_data['extras'], md5xmls, updateSession, product_context)
+            filter_dlcs(item, item_json_data['dlcs'], lang_list, os_list, md5xmls, updateSession, product_context)
             
             
             #Indepent Deduplication to make sure there are no doubles within galaxyDownloads or downloads to avoid weird stuff with the comprehention.
@@ -3246,7 +3402,8 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
                         rates.setdefault(path, []).append((tid, (sz, dt)))
                 responseTimer = threading.Timer(HTTP_TIMEOUT,killresponse,[response])
                 responseTimer.start()
-        except (requests.exceptions.ConnectionError,requests.packages.urllib3.exceptions.ProtocolError) as e:
+        except (requests.exceptions.ConnectionError, requests.exceptions.ChunkedEncodingError,
+                requests.packages.urllib3.exceptions.ProtocolError):
             error("server response issue while downloading content for %s" % (path))
         except (requests.exceptions.SSLError) as e:
             error("SSL issue while downloading content for %s" % (path))
@@ -3398,7 +3555,8 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
                                                     warn("posix preallocation failed")
                 succeed = False                       
                 response = request_head(downloadSession,href)
-                chunk_tree = fetch_chunk_tree(response,downloadSession)
+                api_downlink = (writable_game_item.get('gog_data') or {}).get('api_downlink')
+                chunk_tree = fetch_chunk_tree(response, downloadSession, api_downlink)
                 if (chunk_tree is not None):
                     name = chunk_tree.attrib['name']
                     expected_size = int(chunk_tree.attrib['total_size'])

@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from gogdl_updater import download_update
 from gogdl_settings import DOWNLOAD_FIELDS, LOG_FIELDS, UPDATE_FIELDS, cli_options, language_codes, load_settings, save_settings, validate_settings
 
-APP_VERSION = "0.3.9"
+APP_VERSION = "0.3.10"
 APP_AUTHOR = "Evered"
 APP_VERSION_DATE = "2026-12-02"
 PROJECT = Path(__file__).resolve().parent
