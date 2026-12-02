@@ -11,8 +11,6 @@
 <body class="app-window">
   <aside><strong class="brand">GOGDL</strong><nav id="sidebar">
       <button id="navCatalog" data-page="home" aria-controls="home" aria-current="page"><span class="material catalog-symbol" aria-hidden="true"></span><span data-text="Catalog">Catalog</span></button>
-      <button id="navDownloads" data-page="downloads" aria-controls="downloads"><span class="material download-symbol" aria-hidden="true"></span><span data-text="Downloads">Downloads</span></button>
-      <button id="navLibrary" data-page="library" aria-controls="library"><span class="material folder-symbol" aria-hidden="true"></span><span data-text="Library">Library</span></button>
       <button id="settings" data-page="preferences" aria-controls="preferences"><span class="material settings-symbol" aria-hidden="true"></span><span data-text="Settings">Settings</span></button>
     </nav></aside>
   <header><div class="page-heading"><h1 id="pageHeading">GOG catalog</h1><span id="catalogStatus" class="muted"></span></div><div class="actions">
@@ -27,41 +25,22 @@
     <button id="theme" title="Toggle theme" aria-label="Toggle theme"><span class="material theme-symbol" aria-hidden="true"></span></button>
   </div></header>
   <main id="home">
-    <section id="archiveCard" class="card" aria-labelledby="archiveHeading">
-      <div class="spread">
-        <h2 id="archiveHeading" data-text="Installer archive">Installer archive</h2>
-        <label id="archiveMode"><input type="checkbox" id="fullScan"> <span data-text="Full verification without cache">Full verification without cache</span></label>
-      </div>
-      <div id="archiveControls">
-        <p id="connectedPath" class="muted" data-text="No folder connected">No folder connected</p>
-        <div class="actions">
-          <button id="scanArchive" data-text="Choose folder…">Choose folder…</button>
-          <button id="openArchiveFolder" data-text="Open folder" hidden>Open folder</button>
-          <button id="rescanArchive" class="primary" data-text="Scan again" hidden>Scan again</button>
-        </div>
-      </div>
-    <div id="scanPanel" hidden>
-      <div class="spread"><strong id="scanStage"></strong><button id="cancelScan" data-text="Cancel">Cancel</button></div>
-      <p id="scanCounts"></p>
-      <progress id="scanBar" aria-labelledby="scanStage"></progress>
-      <p id="scanFile"></p>
-    </div>
-    </section>
     <section class="card search-card">
       <div class="spread search-heading"><h2 data-text="Games">Games</h2><button id="update" class="primary"><span class="material refresh-symbol" aria-hidden="true"></span><span data-text="Refresh catalog">Refresh catalog</span></button></div>
       <div class="actions">
         <div class="field">
           <input id="search" type="search" placeholder="Search by title or ID" autocomplete="off" aria-label="Search by title or ID">
         </div>
+        <button id="enqueueGame" disabled data-text="Add to queue">Add to queue</button>
         <button id="downloadGame" class="primary" disabled><span class="material download-symbol" aria-hidden="true"></span><span data-text="Download game">Download game</span></button>
       </div>
-      <div id="matches"></div>
+      <div id="matches" hidden></div>
+      <p id="searchHint" class="muted" role="status"></p>
       <div class="spread"><p id="gameSize" class="metric"></p></div>
     </section>
-  </main>
-  <main id="downloads" hidden>
+
     <section class="card queue-card">
-      <div class="spread"><h2 data-text="Updates">Updates</h2></div>
+      <div class="spread"><h2 data-text="Download queue">Download queue</h2></div>
       <p id="queueHint" class="muted" data-text="Refresh the catalog first">Refresh the catalog first</p>
       <div id="queue" aria-label="Updates list"></div>
       <div class="spread queue-actions"><p id="queueSize" class="metric" data-text="Selected size: 0 B">Selected size: 0 B</p><button id="downloadQueue" class="primary" disabled><span class="material download-symbol" aria-hidden="true"></span><span data-text="Download selected">Download selected</span></button></div>
@@ -72,11 +51,6 @@
       <button id="stop" disabled><span class="material stop-symbol" aria-hidden="true"></span><span data-text="Stop">Stop</span></button>
       <button id="openFolder"><span class="material folder-symbol" aria-hidden="true"></span><span data-text="Open project folder">Open project folder</span></button>
     </footer>
-  </main>
-  <main id="library" hidden>
-    <section class="card"><h2 data-text="Recognized files">Recognized files</h2>
-      <p id="libraryMessage" class="muted"></p><ul id="libraryFiles"></ul>
-    </section>
   </main>
   <main id="preferences" hidden>
     <section class="card prefs-card">
@@ -96,17 +70,6 @@
       <footer id="settingsFooter"><button id="save" class="primary" data-text="Save">Save</button></footer>
     </section>
   </main>
-  <dialog id="archiveDialog" class="card" aria-labelledby="archiveTitle">
-    <h2 id="archiveTitle" data-text="Archive scan">Archive scan</h2>
-    <p id="archivePath"></p>
-    <p id="scanMetrics" class="muted"></p>
-    <div id="archiveResults"></div>
-    <label><input id="queueMissing" type="checkbox"> <span data-text="Add missing files to queue">Add missing files to queue</span></label>
-    <div class="actions">
-      <button id="cancelArchive" data-text="Cancel" autofocus>Cancel</button>
-      <button id="attachArchive" class="primary" data-text="Use archive in place">Use archive in place</button>
-    </div>
-  </dialog>
   <dialog id="appDialog" class="card" aria-labelledby="appDialogMessage">
     <p id="appDialogMessage"></p>
     <div class="actions">

@@ -4,10 +4,8 @@ type Bridge = {
 };
 type Game = [id: string, title: string, slug: string, size: number];
 type State = {
-  scanProgress?: {stage: string; candidates: number; done: number; totalBytes: number; readBytes: number; cachedBytes: number; hits: number; file: string};
-  status: string; archiveRoot: string; archiveSizes: Record<string, number>; scanning: boolean;
-  availableVersion: string; updatingApp: boolean; appUpdateStatus: string; busy: boolean; authenticating: boolean; signedIn: boolean; resume: boolean; free: string;
-  awaitingLogin: boolean; loginStatus: string; catalogStatus: string; queue: [string, string][]; queueGeneration: number; log: string;
+  status: string; availableVersion: string; updatingApp: boolean; appUpdateStatus: string; busy: boolean; authenticating: boolean; signedIn: boolean; resume: boolean; free: string;
+  awaitingLogin: boolean; loginStatus: string; catalogStatus: string; catalogCount: number | null; queue: [string, string][]; queueGeneration: number; log: string;
 };
 type Value = string | boolean;
 type Field = {key: string; label: string; value: Value; choices: [string, string][]};
@@ -43,22 +41,11 @@ let state: State | undefined;
 
 const russian: Record<string, string> = {
   "Save your settings first.": "Сначала сохраните настройки.",
-  "Connect existing archive": "Подключить существующий архив", "Open archive": "Открыть архив",
-  "Show folder": "Показать папку",
-  "Archive scan": "Результаты проверки архива", "Use archive in place": "Использовать архив на месте",
-  "Add missing files to queue": "Добавить недостающие файлы в очередь", "Scanning…": "Проверка…",
-  "Recognized": "Распознанные", "Missing": "Недостающие", "Unknown": "Неизвестные", "Unverifiable": "Непроверяемые",
   "New version available": "Доступна новая версия",
-  "Catalog": "Каталог", "Downloads": "Загрузки", "Library": "Библиотека", "Games": "Игры",
-  "GOG catalog": "Каталог GOG", "No recognized installers in this archive": "В архиве нет распознанных установщиков",
-  "Connect an archive in Catalog to see its installers": "Подключите архив в каталоге, чтобы увидеть его установщики",
-  "Installer archive": "Архив установщиков", "No folder connected": "Папка не подключена",
-  "Choose folder…": "Выбрать папку…", "Change folder…": "Сменить папку…", "Open folder": "Открыть папку",
-  "Scan again": "Проверить снова", "Recognized files": "Распознанные файлы",
-  "Full verification without cache": "Полная проверка без кэша",
-  "Full verification": "Полная проверка", "Listing files": "Сбор списка файлов",
-  "Verifying files": "Проверка файлов", "Candidates": "Кандидаты", "Read": "Прочитано",
-  "Cache hits": "Из кэша", "Indexing": "Обход и индексация", "Reading / MD5": "Чтение / MD5", "s": "с",
+  "Catalog": "Каталог", "Games": "Игры", "GOG catalog": "Каталог GOG",
+  "Add to queue": "В очередь", "Download queue": "Очередь загрузок",
+  "Enter a title or game ID": "Введите название или ID игры",
+  "No matches": "Совпадений нет", "Showing the first 5 matches": "Показаны первые 5 совпадений",
   "Cancel": "Отмена", "Continue": "Продолжить", "OK": "ОК",
   "GOG game catalog": "Каталог игр GOG",
   "Settings": "Настройки", "Updates": "Обновления", "Refresh catalog": "Обновить каталог",
@@ -73,8 +60,8 @@ const russian: Record<string, string> = {
   "Light theme": "Светлая тема", "Dark theme": "Тёмная тема",
   "Free disk space: ": "Свободно на диске: ", "Selected size: ": "Объём выбранных: ", "Game size: ": "Объём игры: ",
   "GOG token saved": "Токен GOG сохранён", "Not signed in": "Вход ещё не выполнен",
-  "Updates: ": "Обновлений: ", ". Select the games to download.": ". Отметьте игры для загрузки.",
-  "No updates in the queue": "В очереди нет обновлений",
+  "In queue: ": "В очереди: ", ". Select the games to download.": ". Отметьте игры для загрузки.",
+  "The download queue is empty": "Очередь загрузок пуста",
   "The previous update is incompatible. Discard it and continue?": "Предыдущее обновление несовместимо. Сбросить его и продолжить?",
   "GOG access token": "Токен доступа GOG",
   "Paste an access token or token JSON": "Вставьте токен доступа или JSON с токеном",
@@ -135,7 +122,7 @@ const english: Record<string, string> = {
 };
 const englishPrefixes: [string, string][] = [
   ["Не удалось отследить завершение входа в браузере · ", "Could not detect completed sign-in in the browser · "],
-  ["Игр в каталоге: ", "Games in catalog: "], ["Ошибка запуска: ", "Launch error: "],
+  ["Ошибка запуска: ", "Launch error: "],
   ["Процесс завершён · код ", "Process finished · exit code "],
   ["Не удалось прочитать настройки: ", "Could not read settings: "],
   ["Не удалось обновить GOGDL: ", "Could not update GOGDL: "],
@@ -219,12 +206,12 @@ function size(bytes: number) {
 }
 
 function refreshSelection() {
-  const archiveBytes = Array.from(selected).reduce((sum, id) => sum + (state?.archiveSizes?.[id] ?? 0), 0);
-  const total = games.reduce((sum, game) => sum + (selected.has(game[0]) ? game[3] : 0), archiveBytes);
+  const total = games.reduce((sum, game) => sum + (selected.has(game[0]) ? game[3] : 0), 0);
   const free = tr("Free disk space: ") + translate(state?.free ?? "…");
   get("queueSize").textContent = tr("Selected size: ") + size(total) + " · " + free;
   get("gameSize").textContent = tr("Game size: ") + (selectedGame ? size(selectedGame[3]) : "—") + " · " + free;
   button("downloadQueue").disabled = !selected.size || !!state?.busy;
+  button("enqueueGame").disabled = !selectedGame || !!state?.busy || !!state?.queue.some(([id]) => id === selectedGame?.[0]);
   button("downloadGame").disabled = !selectedGame || !!state?.busy;
 }
 
@@ -252,42 +239,22 @@ function refreshAccount() {
   button("saveAccountCredential").disabled = credential.disabled || !credential.value.trim();
 }
 
+function catalogCountLabel(count: number) {
+  const form = new Intl.PluralRules(locale()).select(count);
+  const noun = settings?.language === "ru"
+    ? (form === "one" ? "игра" : form === "few" ? "игры" : "игр")
+    : (form === "one" ? "game" : "games");
+  return "· " + count.toLocaleString(locale()) + " " + noun;
+}
+
 function renderState(next: State) {
   const old = state;
   state = next;
   if (old && old.queueGeneration !== next.queueGeneration) selected.clear();
-  get<HTMLInputElement>("fullScan").disabled = next.busy;
-  get("scanPanel").hidden = !next.scanning;
-  if (next.scanning) {
-    const scan = next.scanProgress;
-    const verifying = scan?.stage === "verify";
-    const bar = get<HTMLProgressElement>("scanBar");
-    get("scanStage").textContent = tr(verifying ? "Verifying files" : "Listing files");
-    get("scanCounts").textContent = tr("Candidates") + ": " + (verifying ? scan.done + " / " : "") + (scan?.candidates ?? 0);
-    if (verifying) {
-      const total = scan.totalBytes - scan.cachedBytes;
-      bar.max = Math.max(1, total);
-      bar.value = total ? scan.readBytes : Number(scan.done === scan.candidates);
-      get("scanCounts").textContent += " · " + tr("Read") + ": " + size(scan.readBytes) + " / " + size(total)
-        + " · " + tr("Cache hits") + ": " + scan.hits;
-    } else bar.removeAttribute("value");
-    get("scanFile").textContent = scan?.file ?? "";
-  }
-  button("scanArchive").disabled = next.busy || !games.length;
-  get("archiveControls").hidden = next.scanning;
-  get("archiveMode").hidden = next.scanning;
-  const path = get("connectedPath");
-  path.textContent = next.archiveRoot || tr("No folder connected");
-  path.title = next.archiveRoot;
-  button("scanArchive").textContent = tr(next.archiveRoot ? "Change folder…" : "Choose folder…");
-  button("openArchiveFolder").hidden = !next.archiveRoot;
-  button("rescanArchive").hidden = !next.archiveRoot;
-  button("rescanArchive").disabled = button("scanArchive").disabled;
   get("downloadStatus").textContent = translate(next.status);
-  if (currentPage === "library" && (next.archiveRoot !== old?.archiveRoot || next.queueGeneration !== old?.queueGeneration)) loadLibrary();
   button("update").disabled = next.busy;
   button("settings").disabled = next.busy && !next.authenticating;
-  button("stop").disabled = !next.busy || next.scanning || next.authenticating || next.updatingApp;
+  button("stop").disabled = !next.busy || next.authenticating || next.updatingApp;
   const badge = button("releaseBadge");
   const release = next.availableVersion;
   badge.hidden = !release;
@@ -302,10 +269,10 @@ function renderState(next: State) {
   }
   button("updateApp").disabled = next.busy;
   get("appUpdateStatus").textContent = translate(next.appUpdateStatus);
-  get("catalogStatus").textContent = translate(next.catalogStatus);
+  get("catalogStatus").textContent = next.catalogCount == null ? translate(next.catalogStatus) : catalogCountLabel(next.catalogCount);
   get("queueHint").textContent = next.queue.length
-    ? tr("Updates: ") + next.queue.length + tr(". Select the games to download.")
-    : next.catalogStatus === "Сначала обновите каталог" ? translate(next.catalogStatus) : tr("No updates in the queue");
+    ? tr("In queue: ") + next.queue.length + tr(". Select the games to download.")
+    : next.catalogStatus === "Сначала обновите каталог" ? translate(next.catalogStatus) : tr("The download queue is empty");
   const signature = JSON.stringify([next.queueGeneration, next.queue]);
   if (signature !== lastQueue) {
     lastQueue = signature;
@@ -349,9 +316,14 @@ function renderState(next: State) {
 
 function showMatches(query: string) {
   const filter = query.trim().toLocaleLowerCase();
-  const filtered = games.filter(([id, title, slug]) =>
-    id.includes(filter) || title.toLocaleLowerCase().includes(filter) || slug.toLocaleLowerCase().includes(filter));
-  matches.replaceChildren(...filtered.map(game => {
+  const filtered = filter ? games.filter(([id, title, slug]) =>
+    id.includes(filter) || title.toLocaleLowerCase().includes(filter) || slug.toLocaleLowerCase().includes(filter)) : [];
+  const exact = filtered.findIndex(([id]) => id === filter);
+  if (exact > 0) filtered.unshift(...filtered.splice(exact, 1));
+  const hint = get("searchHint");
+  hint.textContent = tr(!filter ? "Enter a title or game ID" : !filtered.length ? "No matches" : filtered.length > 5 ? "Showing the first 5 matches" : "");
+  hint.hidden = !hint.textContent;
+  matches.replaceChildren(...filtered.slice(0, 5).map(game => {
     const option = document.createElement("button");
     const title = document.createElement("span");
     title.textContent = game[1];
@@ -497,32 +469,7 @@ function renderSettings() {
 
 let currentPage = "home";
 let previousPage = "home";
-const pageTitles: Record<string, string> = {home: "GOG catalog", downloads: "Downloads", library: "Library", preferences: "Settings"};
-let libraryRows: string[][] = [];
-
-function renderLibrary() {
-  const message = get("libraryMessage");
-  message.textContent = state?.archiveRoot || tr("Connect an archive in Catalog to see its installers");
-  if (state?.archiveRoot && !libraryRows.length) message.textContent += " · " + tr("No recognized installers in this archive");
-  get("libraryFiles").replaceChildren(...libraryRows.map(([path, game, name], index) => {
-    const row = document.createElement("li");
-    const file = document.createElement("span");
-    file.textContent = path;
-    const detail = document.createElement("small");
-    detail.textContent = game + " / " + name;
-    file.append(detail);
-    const open = document.createElement("button");
-    open.textContent = tr("Show folder");
-    open.onclick = () => send("showArchiveFile", index);
-    row.append(file, open);
-    return row;
-  }));
-}
-function loadLibrary() {
-  libraryRows = [];
-  renderLibrary();
-  if (state?.archiveRoot) send("openArchive");
-}
+const pageTitles: Record<string, string> = {home: "GOG catalog", preferences: "Settings"};
 function navigate(page: string) {
   if (page === "preferences" && currentPage !== page) previousPage = currentPage;
   currentPage = page;
@@ -535,7 +482,6 @@ function navigate(page: string) {
   get("pageHeading").textContent = tr(pageTitles[currentPage]);
   get("catalogStatus").hidden = page !== "home";
   if (page === "preferences") renderSettings();
-  if (page === "library") loadLibrary();
 }
 get("sidebar").querySelectorAll<HTMLButtonElement>("button").forEach(control => {
   control.onclick = () => navigate(control.dataset.page!);
@@ -557,7 +503,7 @@ document.addEventListener("click", event => {
   if (!languageOptions.hidden && !languagePicker.contains(event.target as Node)) showLanguageOptions(false);
 });
 document.addEventListener("keydown", event => {
-  if (event.key !== "Escape" || appDialog.open || archiveDialog.open) return;
+  if (event.key !== "Escape" || appDialog.open) return;
   if (!languageOptions.hidden) {
     showLanguageOptions(false);
     languageButton.focus();
@@ -598,59 +544,17 @@ button("updateApp").onclick = async () => {
 button("back").onclick = closeSettings;
 button("save").onclick = () => send("settings", draft);
 button("update").onclick = () => send("update");
-const archiveDialog = get<HTMLDialogElement>("archiveDialog");
-const queueMissing = get<HTMLInputElement>("queueMissing");
-button("scanArchive").onclick = () => send("scanArchive", get<HTMLInputElement>("fullScan").checked);
-button("rescanArchive").onclick = () => send("rescanArchive", get<HTMLInputElement>("fullScan").checked);
-button("openArchiveFolder").onclick = () => send("openArchiveFolder");
-button("cancelScan").onclick = () => send("cancelScan");
-button("cancelArchive").onclick = () => archiveDialog.close();
-button("attachArchive").onclick = () => {
-  send("attachArchive", queueMissing.checked);
-  archiveDialog.close();
-};
 button("openFolder").onclick = () => send("openFolder");
 button("stop").onclick = async () => {
   if (await showDialog(tr("Stop the current operation?"), "Stop")) send("stop");
 };
 button("downloadQueue").onclick = () => send("queue", state?.queue.filter(([id]) => selected.has(id)).map(([id]) => id));
+button("enqueueGame").onclick = () => { if (selectedGame) { selected.add(selectedGame[0]); send("enqueue", selectedGame[0]); } };
 button("downloadGame").onclick = () => { if (selectedGame) send("download", [selectedGame[0]]); };
 
 bridge.addEventListener("message", event => {
   const {kind, data} = JSON.parse(event.data);
   if (kind === "state") renderState(data as State);
-  else if (kind === "archiveLibrary") {
-    libraryRows = data.recognized;
-    if (currentPage === "library") renderLibrary();
-  } else if (kind === "archive") {
-    get("archivePath").textContent = data.root;
-    const metrics = data.metrics;
-    get("scanMetrics").hidden = !metrics;
-    if (metrics) {
-      const seconds = (n: number) => n.toLocaleString(locale(), {maximumFractionDigits: 3}) + " " + tr("s");
-      get("scanMetrics").textContent = [
-        tr("Indexing") + ": " + seconds(metrics.indexSeconds), tr("Reading / MD5") + ": " + seconds(metrics.verifySeconds),
-        tr("Read") + ": " + size(metrics.readBytes), tr("Cache hits") + ": " + metrics.hits + " / " + metrics.candidates,
-      ].join(" · ");
-    }
-    const groups: [string, string[]][] = [
-      ["Recognized", data.recognized.map(([path, game, name]: string[]) => path + " → " + game + " / " + name)],
-      ["Missing", (data.missing ?? []).map(([game, name]: string[]) => game + " / " + name)],
-      ["Unknown", data.unknown], ["Unverifiable", data.unverifiable],
-    ];
-    get("archiveResults").replaceChildren(...groups.map(([title, rows]) => {
-      const detail = document.createElement("details");
-      const heading = document.createElement("summary");
-      heading.textContent = tr(title) + " (" + rows.length + ")";
-      const list = document.createElement("pre");
-      list.textContent = rows.join("\n");
-      detail.append(heading, list);
-      return detail;
-    }));
-    queueMissing.checked = false;
-    queueMissing.disabled = !data.missing?.length;
-    archiveDialog.showModal();
-  }
   else if (kind === "catalog") {
     games = data as Game[];
     if (selectedGame) selectedGame = games.find(game => game[0] === selectedGame?.[0]);
@@ -661,7 +565,6 @@ bridge.addEventListener("message", event => {
     localizePage();
     get("pageHeading").textContent = tr(pageTitles[currentPage]);
     showMatches(search.value);
-    if (currentPage === "library") renderLibrary();
     if (state) {
       lastLog = "";
       renderState(state);

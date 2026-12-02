@@ -417,6 +417,8 @@ def run():
                     isinstance(entry, str) for entry in value
                 ):
                     backend.download(value, batch=action == "queue")
+                elif action == "enqueue" and isinstance(value, str):
+                    backend.enqueue(value)
                 elif action == "stop":
                     backend.stop()
                 elif action == "resume" and isinstance(value, bool):
@@ -439,39 +441,12 @@ def run():
                 elif action == "forgetLogin":
                     backend.save(saved_login="")
                     push("settings", backend.settings_info())
-                elif action == "attachArchive" and isinstance(value, bool):
-                    backend.attach_archive(value)
-                elif action == "openArchive" and backend.settings["archive_root"]:
-                    push("archiveLibrary", {"root": backend.settings["archive_root"],
-                                            "recognized": backend.settings["archive_matches"]})
-                elif action == "showArchiveFile" and type(value) is int:
-                    matches = backend.settings["archive_matches"]
-                    if 0 <= value < len(matches):
-                        root = Path(backend.settings["archive_root"]).resolve(strict=True)
-                        source = (root / matches[value][0]).resolve(strict=True)
-                        if source.is_relative_to(root) and source.is_file():
-                            os.startfile(source.parent)
-                elif action == "rescanArchive" and backend.settings["archive_root"]:
-                    backend.scan(backend.settings["archive_root"], full=value is True)
-                elif action == "openArchiveFolder" and backend.settings["archive_root"]:
-                    folder = Path(backend.settings["archive_root"])
-                    if folder.is_dir():
-                        os.startfile(folder)
-                    else:
-                        raise FileNotFoundError(str(folder))
-                elif action == "cancelScan":
-                    backend.cancel_scan()
-                elif action in ("browse", "scanArchive"):
+                elif action == "browse":
                     picker = FolderBrowserDialog()
                     try:
-                        picker.SelectedPath = (backend.settings["archive_root"] if action == "scanArchive"
-                                               else backend.settings["destination"])
-                        picker.ShowNewFolderButton = action == "browse"
+                        picker.SelectedPath = backend.settings["destination"]
                         if picker.ShowDialog(form) == DialogResult.OK:
-                            if action == "scanArchive":
-                                backend.scan(str(picker.SelectedPath), full=value is True)
-                            else:
-                                push("destination", picker.SelectedPath)
+                            push("destination", picker.SelectedPath)
                     finally:
                         picker.Dispose()
                 elif action == "openFolder":
