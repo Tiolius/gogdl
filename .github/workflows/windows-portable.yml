@@ -26,7 +26,10 @@ jobs:
           python-version: '3.13.12'
           architecture: x64
       - name: Test stable-release retention without network access
-        run: python -m unittest discover -s tests -p test_release_retention.py
+        run: |
+          python -m unittest discover -s tests -p test_release_retention.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p test_preview_cleanup.py
       - name: Read the application version
         id: version
         shell: powershell
@@ -98,3 +101,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: python3 .github/scripts/retain_releases.py --apply --published-tag "v$VERSION" --artifact GOGDL-Windows-x64.zip
+
+  reconcile-previews:
+    needs: release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Reconcile previews of merged work PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/cleanup_previews.py --apply
