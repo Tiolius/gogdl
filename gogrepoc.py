@@ -27,7 +27,6 @@ import ast
 import pprint
 import time
 import zipfile
-from contextlib import nullcontext
 import hashlib
 import getpass
 import json
@@ -796,13 +795,11 @@ def hashstream(stream,start,end):
         raise
     return hasher.hexdigest()
 
-def hashfile(path, blocksize=65536, on_chunk=None):
+def hashfile(path, blocksize=65536):
     digest = hashlib.md5()
-    with (nullcontext(path) if hasattr(path, "read") else open(path, "rb")) as stream:
+    with open(path, "rb") as stream:
         for chunk in iter(lambda: stream.read(blocksize), b""):
             digest.update(chunk)
-            if on_chunk:
-                on_chunk(len(chunk))
     return digest.hexdigest()
 
 
@@ -1755,8 +1752,6 @@ def process_argv(argv):
                     
 
     g1 = sp1.add_parser('download', help='Download all your GOG games and extra files')
-    g1.add_argument('--archive-file', nargs=3, metavar=('NAME', 'SIZE', 'MD5'),
-                    help='Download only this verified catalog identity')
     g1.add_argument('savedir', action='store', help='directory to save downloads to', nargs='?', default=GAME_STORAGE_DIR)
     g1.add_argument('-dryrun', action='store_true', help='display, but skip downloading of any files')
     g1.add_argument('-skipgalaxy', action='store_true', help='skip downloading Galaxy installers (Deprecated)' )
@@ -2862,11 +2857,11 @@ def prepare_replacement_download(savedir, game, catalog, files, skipfiles, limit
         raise OSError("Not enough free disk space for this game.")
 
 
-def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,skipgalaxy,skipstandalone,skipshared, skipfiles,covers,backgrounds,skippreallocation,clean_old_images,downloadLimit = None, archive_file=None):
+def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,skipgalaxy,skipstandalone,skipshared, skipfiles,covers,backgrounds,skippreallocation,clean_old_images,downloadLimit = None):
     sizes, rates, errors = {}, {}, {}
     work = Queue()  # build a list of work items
     work_provisional = Queue()  # build a list of work items for provisional
-    replace = not archive_file and not dryrun and os.environ.get('GOGDL_REPLACE_DOWNLOAD') == '1'
+    replace = not dryrun and os.environ.get('GOGDL_REPLACE_DOWNLOAD') == '1'
 
     if not dryrun:
         downloadSession = makeGOGSession()    
@@ -2910,14 +2905,12 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
             error('no game found')      
         exit(1)
 
-    if archive_file and len(items) != 1:
-        raise ValueError("Archive download requires one game")
     if replace:
         if not ids or len(items) != 1:
             error("A clean download requires exactly one game ID.")
             raise SystemExit(1)
         savedir = os.path.realpath(savedir)
-    elif not archive_file:
+    else:
         handle_game_renames(savedir,items,dryrun)
 
     #writable_items = load_manifest() #Load unchanged item list, so we don't save the filtering stuff.
@@ -2942,7 +2935,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
     provisionaldir = os.path.join(downloadingdir,PROVISIONAL_DIR_NAME )
     orphandir =  os.path.join(savedir, ORPHAN_DIR_NAME)  
     
-    if not replace and not archive_file and os.path.isdir(downloadingdir):
+    if not replace and os.path.isdir(downloadingdir):
         info ("Cleaning up " + downloadingdir)
         for cur_dir in sorted(os.listdir(downloadingdir)):
             cur_fulldir = os.path.join(downloadingdir, cur_dir)
@@ -3069,18 +3062,6 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
         filtered_sharedDownloads = downloadslangs
 
 
-        if archive_file:
-            def selected(entries):
-                return [entry for entry in entries if
-                        [entry.name, str(entry.size), (entry.get("md5") or "").lower()] == archive_file]
-
-            filtered_downloads = selected(filtered_downloads)
-            filtered_galaxyDownloads = selected(filtered_galaxyDownloads)
-            filtered_sharedDownloads = selected(filtered_sharedDownloads)
-            filtered_extras = selected(filtered_extras)
-            if not any((filtered_downloads, filtered_galaxyDownloads, filtered_sharedDownloads, filtered_extras)):
-                raise ValueError("Archive entry changed. Scan the archive again.")
-
         game_files = filtered_downloads + filtered_galaxyDownloads + filtered_sharedDownloads + filtered_extras
         if replace:
             try:
@@ -3092,7 +3073,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
             os.makedirs(item_homedir, exist_ok=True)
 
         # Generate and save a game info text file
-        if not dryrun and not archive_file:
+        if not dryrun:
             with ConditionalWriter(os.path.join(item_homedir, INFO_FILENAME)) as fd_info:
                 fd_info.write(u'{0}-- {1} --{0}{0}'.format(os.linesep, item.long_title))
                 fd_info.write(u'title.......... {}{}'.format(item.title, os.linesep))
@@ -3137,7 +3118,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
                     fd_info.write(html2text(item.changelog).strip().replace("\n",os.linesep))
                     fd_info.write(os.linesep)
         # Generate and save a game serial text file
-        if not dryrun and not archive_file:
+        if not dryrun:
             try:
                 if len(item.serials) != 0:
                     with ConditionalWriter(os.path.join(item_homedir, SERIAL_FILENAME)) as fd_serial:
@@ -3251,7 +3232,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
                         raise
 
         #Download images
-        if not dryrun and not archive_file:
+        if not dryrun:
             images_dir_name = os.path.join(item_homedir, IMAGES_DIR_NAME)
             image_orphandir = os.path.join(item_orphandir,IMAGES_DIR_NAME)
 
@@ -4472,7 +4453,7 @@ def main(args):
             time.sleep(args.wait * 60 * 60)
         if args.downloadlimit is not None:
             args.downloadlimit = args.downloadlimit*1024.0*1024.0 #Convert to Bytes
-        cmd_download(args.savedir, args.skipextras, args.skipids, args.dryrun, args.ids,args.os,args.lang,args.skipgalaxy,args.skipstandalone,args.skipshared, args.skipfiles,args.covers,args.backgrounds,args.skippreallocation,not args.nocleanimages,args.downloadlimit,args.archive_file)
+        cmd_download(args.savedir, args.skipextras, args.skipids, args.dryrun, args.ids,args.os,args.lang,args.skipgalaxy,args.skipstandalone,args.skipshared, args.skipfiles,args.covers,args.backgrounds,args.skippreallocation,not args.nocleanimages,args.downloadlimit)
     elif args.command == 'import':
         args.skipgames = False
         args.skipextras = False
