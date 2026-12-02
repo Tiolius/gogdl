@@ -439,12 +439,29 @@ def run():
                 elif action == "forgetLogin":
                     backend.save(saved_login="")
                     push("settings", backend.settings_info())
-                elif action == "browse":
+                elif action == "attachArchive" and isinstance(value, bool):
+                    backend.attach_archive(value)
+                elif action == "openArchive" and backend.settings["archive_root"]:
+                    push("archiveLibrary", {"root": backend.settings["archive_root"],
+                                            "recognized": backend.settings["archive_matches"]})
+                elif action == "showArchiveFile" and type(value) is int:
+                    matches = backend.settings["archive_matches"]
+                    if 0 <= value < len(matches):
+                        root = Path(backend.settings["archive_root"]).resolve(strict=True)
+                        source = (root / matches[value][0]).resolve(strict=True)
+                        if source.is_relative_to(root) and source.is_file():
+                            os.startfile(source.parent)
+                elif action in ("browse", "scanArchive"):
                     picker = FolderBrowserDialog()
                     try:
-                        picker.SelectedPath = backend.settings["destination"]
+                        picker.SelectedPath = (backend.settings["archive_root"] if action == "scanArchive"
+                                               else backend.settings["destination"])
+                        picker.ShowNewFolderButton = action == "browse"
                         if picker.ShowDialog(form) == DialogResult.OK:
-                            push("destination", picker.SelectedPath)
+                            if action == "scanArchive":
+                                backend.scan(str(picker.SelectedPath))
+                            else:
+                                push("destination", picker.SelectedPath)
                     finally:
                         picker.Dispose()
                 elif action == "openFolder":

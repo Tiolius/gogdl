@@ -39,3 +39,6 @@
 !/packaging/
 !/packaging/build-windows.ps1
 !/packaging/launcher.cs
+!/tests/
+/tests/*
+!/tests/test_archive.py
