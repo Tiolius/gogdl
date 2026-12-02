@@ -14,18 +14,19 @@ import subprocess
 import sys
 import threading
 import time
-from collections import deque
+import stat
+from collections import defaultdict, deque
 from dataclasses import asdict
 from fnmatch import fnmatch
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from gogdl_updater import download_update
+from gogdl_updater import available_release, download_update
 from gogdl_settings import DOWNLOAD_FIELDS, LOG_FIELDS, UPDATE_FIELDS, cli_options, language_codes, load_settings, save_settings, validate_settings
 
-APP_VERSION = "0.3.10"
+APP_VERSION = "0.5.0"
 APP_AUTHOR = "Evered"
-APP_VERSION_DATE = "2026-12-02"
+APP_VERSION_DATE = "2026-12-03"
 PROJECT = Path(__file__).resolve().parent
 CLI = PROJECT / "gogrepoc.py"
 SETTINGS = PROJECT / "gogdl-settings.json"
@@ -88,6 +89,74 @@ def read_process(process, events):
     events.put(("exit", process.wait()))
 
 
+def scan_archive(root, entries):
+    from gogrepoc import hashfile
+
+    root = Path(root).resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError(str(root))
+    by_size = defaultdict(lambda: defaultdict(list))
+    unverifiable = []
+    unchecked_names = set()
+    expected = set()
+    for game, entry in entries:
+        name, size, digest = (entry.get(field) for field in ("name", "size", "md5"))
+        if not name or type(size) is not int or size < 0 or not re.fullmatch("[a-fA-F0-9]{32}", digest or ""):
+            unverifiable.append(f"{game} / {name or entry.get('desc', '?')}")
+            unchecked_names.add((name or "").casefold())
+            continue
+        key = (game, name, size, digest.lower())
+        if key not in expected:
+            expected.add(key)
+            by_size[size][key[3]].append(key)
+
+    found = set()
+    recognized, unknown = [], []
+    incomplete = False
+
+    def failed(error):
+        nonlocal incomplete
+        incomplete = True
+        unverifiable.append(str(error))
+
+    for directory, dirs, files in os.walk(root, onerror=failed):
+        subdirs = set(dirs)
+        for name in sorted(dirs + files):
+            path = Path(directory, name)
+            relative = str(path.relative_to(root))
+            try:
+                meta = path.lstat()
+                if stat.S_ISLNK(meta.st_mode) or getattr(meta, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                    if name in subdirs:
+                        dirs.remove(name)
+                    unverifiable.append(relative)
+                    continue
+                if name in subdirs:
+                    continue
+                if not stat.S_ISREG(meta.st_mode):
+                    unverifiable.append(relative)
+                    continue
+                sizes = by_size.get(meta.st_size)
+                matches = sizes.get(hashfile(path), []) if sizes else []
+            except OSError as error:
+                failed(error)
+                continue
+            if matches:
+                for key in matches:
+                    recognized.append((relative, key[0], key[1]))
+                found.update(matches)
+            elif name.casefold() in unchecked_names:
+                unverifiable.append(relative)
+            else:
+                unknown.append(relative)
+    missing = sorted(expected - found)
+    if incomplete:
+        unverifiable.extend(f"{game} / {name}" for game, name, _, _ in missing)
+        missing = []
+    return dict(root=str(root), recognized=sorted(recognized), unknown=sorted(unknown),
+                unverifiable=sorted(set(unverifiable)), missing=missing)
+
+
 class Backend:
     def __init__(self, runtime=None):
         self.runtime = runtime if runtime is not None else PROJECT / ".gogdl-runtime"
@@ -103,6 +172,9 @@ class Backend:
         self.catalog = {}
         self.catalog_status = "Чтение каталога…"
         self.pending = {}
+        self.archive_queue = {}
+        self.archive_preview = None
+        self.scanning = False
         self.checked = {}
         self.process = None
         self.action = ""
@@ -114,6 +186,7 @@ class Backend:
         self.authenticating = False
         self.updating_app = False
         self.app_update_status = ""
+        self.available_version = ""
         self.login_state = None
         self.login_cancel = None
         self.login_status = ""
@@ -161,7 +234,7 @@ class Backend:
         title = self.catalog.get(game_id, {}).get("title", self.pending.get(game_id))
         return game_id not in excluded and title not in excluded
 
-    def estimate(self, game):
+    def download_entries(self, game):
         settings = self.settings
         platforms = set(settings["download_os"].split()) or {"windows", "linux", "mac"}
         platforms.difference_update(settings["download_skipos"].split())
@@ -169,7 +242,6 @@ class Backend:
         allowed_codes = set(settings["download_lang"].split()) or set(codes)
         languages = {codes[code] for code in allowed_codes.difference(settings["download_skiplang"].split())}
         patterns = [part.strip() for part in settings["download_skipfiles"].split(";") if part.strip()]
-        sizes = {}
         for group, flag in (("downloads", "skipstandalone"), ("galaxyDownloads", "skipgalaxy"),
                             ("sharedDownloads", "skipshared"), ("extras", "skipextras")):
             if settings[flag]:
@@ -177,10 +249,44 @@ class Backend:
             for entry in game.get(group, []):
                 if group != "extras" and (entry.get("os_type") not in platforms or entry.get("lang") not in languages):
                     continue
-                name, size = entry.get("name"), entry.get("size")
-                if name and type(size) is int and size >= 0 and not any(fnmatch(name, pattern) for pattern in patterns):
-                    sizes[name] = max(sizes.get(name, 0), size)
+                if not any(fnmatch(entry.get("name") or "", pattern) for pattern in patterns):
+                    yield entry
+
+    def estimate(self, game):
+        sizes = {}
+        for entry in self.download_entries(game):
+            name, size = entry.get("name"), entry.get("size")
+            if name and type(size) is int and size >= 0:
+                sizes[name] = max(sizes.get(name, 0), size)
         return sum(sizes.values())
+
+    def scan(self, root):
+        if self.snapshot()["busy"]:
+            return
+        if not self.catalog:
+            raise ValueError("Сначала обновите каталог")
+        entries = [(game_id, entry) for game_id, game in self.catalog.items() if self.allowed(game_id)
+                   for entry in self.download_entries(game)]
+        self.scanning = self.dirty = True
+        self.archive_preview = None
+
+        def read():
+            try:
+                self.events.put(("archive", scan_archive(root, entries)))
+            except (ImportError, OSError, ValueError, TypeError, RuntimeError) as error:
+                self.events.put(("archiveError", str(error)))
+
+        threading.Thread(target=read, daemon=True).start()
+
+    def attach_archive(self, queue_missing):
+        report = self.archive_preview
+        if not report or self.snapshot()["busy"]:
+            return
+        self.save(archive_root=report["root"], archive_matches=report["recognized"])
+        self.archive_queue = {f"archive:{i}": row for i, row in enumerate(report["missing"])} if queue_missing else {}
+        self.archive_preview = None
+        self.queue_generation += 1
+        self.dirty = True
 
     def catalog_info(self):
         return [(game_id, self.title(game), game.get("title", ""), self.estimate(game))
@@ -188,7 +294,8 @@ class Backend:
 
     def snapshot(self):
         return {
-            "status": self.status, "busy": bool(self.process or self.authenticating or self.updating_app),
+            "status": self.status, "scanning": self.scanning, "archiveRoot": self.settings["archive_root"], "busy": bool(self.scanning or self.process or self.authenticating or self.updating_app),
+            "availableVersion": self.available_version,
             "updatingApp": self.updating_app, "appUpdateStatus": self.app_update_status,
             "authenticating": self.authenticating, "awaitingLogin": bool(self.login_state),
             "loginStatus": self.login_status,
@@ -196,7 +303,9 @@ class Backend:
             "free": self.free_space, "catalogStatus": self.catalog_status,
             "queueGeneration": self.queue_generation,
             "queue": [(game_id, self.title(self.catalog.get(game_id, {})) or slug)
-                      for game_id, slug in self.pending.items() if self.allowed(game_id)],
+                      for game_id, slug in self.pending.items() if self.allowed(game_id)] +
+                     [(key, f"{self.title(self.catalog[row[0]])} / {row[1]}") for key, row in self.archive_queue.items()],
+            "archiveSizes": {key: row[2] for key, row in self.archive_queue.items()},
             "log": "\n".join(self.logs),
         }
 
@@ -218,6 +327,8 @@ class Backend:
             raise ValueError("Укажите полный путь к папке загрузки.")
         validate_settings(updated, CLI)
         self.save(**updated)
+        self.archive_queue.clear()
+        self.archive_preview = None
         self.refresh_disk()
         self.messages.append(("catalog", self.catalog_info()))
 
@@ -270,12 +381,16 @@ class Backend:
         if self.process or self.authenticating or self.updating_app:
             return
         chosen = [game_id for game_id in dict.fromkeys(ids) if self.allowed(game_id)
-                  and game_id in (self.pending if batch else self.catalog)]
+                  and (game_id in (self.pending if batch else self.catalog) or batch and game_id in self.archive_queue)]
         if not chosen:
             return
         destination = Path(self.settings["destination"])
         if not destination.is_dir():
             raise ValueError("Выберите существующую папку загрузки в настройках.")
+        if self.settings["archive_root"]:
+            root, target = Path(self.settings["archive_root"]).resolve(), destination.resolve()
+            if root.is_relative_to(target) or target.is_relative_to(root):
+                raise ValueError("Выберите папку загрузки отдельно от подключённого архива.")
         self.download_args = ["download", str(destination), *cli_options(DOWNLOAD_FIELDS, self.settings)]
         if batch:
             self.batch = deque(chosen)
@@ -285,7 +400,13 @@ class Backend:
 
     def next_download(self, *, keep_log=False):
         self.current = self.batch.popleft() if self.batch else None
-        if self.current and not self.start([*self.download_args, "-ids", self.current], keep_log=keep_log):
+        if not self.current:
+            return
+        args = [*self.download_args, "-ids", self.current]
+        if self.current in self.archive_queue:
+            game, name, size, digest = self.archive_queue[self.current]
+            args = [*self.download_args, "-ids", game, "--archive-file", name, str(size), digest]
+        if not self.start(args, keep_log=keep_log):
             self.batch.clear()
             self.current = None
 
@@ -304,6 +425,12 @@ class Backend:
             except OSError:
                 pass
             self.dirty = True
+
+    def check_release(self):
+        def check():
+            self.events.put(("availableVersion", available_release(APP_VERSION)))
+
+        threading.Thread(target=check, daemon=True).start()
 
     def update_application(self):
         if self.process or self.authenticating or self.updating_app:
@@ -440,7 +567,13 @@ class Backend:
                 self.logs.append(value)
             elif kind == "game":
                 self.checked[value[0]] = value[1]
+            elif kind in ("archive", "archiveError"):
+                self.scanning = False
+                self.archive_preview = value if kind == "archive" else None
+                self.messages.append(("archive" if kind == "archive" else "error", value))
             elif kind == "catalog":
+                self.archive_queue.clear()
+                self.archive_preview = None
                 self.catalog, self.catalog_status = value
                 self.messages.append(("catalog", self.catalog_info()))
             elif kind == "disk":
@@ -451,6 +584,8 @@ class Backend:
                     self.refresh_disk()
             elif kind == "resume":
                 self.resume = True
+            elif kind == "availableVersion":
+                self.available_version = value
             elif kind == "appUpdateError":
                 self.updating_app = False
                 self.status = self.app_update_status = f"Не удалось обновить GOGDL: {value}"
@@ -496,6 +631,7 @@ class Backend:
                     self.load_catalog()
                 elif self.current:
                     if success:
+                        self.archive_queue.pop(self.current, None)
                         self.pending.pop(self.current, None)
                         self.next_download(keep_log=True)
                     else:

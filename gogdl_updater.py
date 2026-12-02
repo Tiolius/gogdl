@@ -2,6 +2,9 @@
 
 import hashlib
 import io
+import json
+import re
+from http.client import HTTPException
 import os
 import shutil
 import stat
@@ -21,6 +24,22 @@ ROOT_FILES = {
     "README.md", "LICENSE-gogrepoc.txt",
 }
 REQUIRED = ROOT_FILES | {"assets/index.html", "assets/app.css", "assets/app.js"}
+
+
+def available_release(installed):
+    url = "https://api.github.com/repos/Tiolius/gogdl/releases/latest"
+    try:
+        with urlopen(url, timeout=5) as response:
+            release = json.loads(response.read(256 * 1024))
+        tag = release.get("tag_name") if isinstance(release, dict) else None
+        if not isinstance(tag, str) or not re.fullmatch(r"[vV]?[0-9]+(?:\.[0-9]+){2}", tag):
+            return ""
+        version = tag.lstrip("vV")
+        if tuple(map(int, version.split("."))) > tuple(map(int, installed.split("."))):
+            return version
+    except (OSError, HTTPException, ValueError):
+        pass
+    return ""
 
 
 def application_file(name):

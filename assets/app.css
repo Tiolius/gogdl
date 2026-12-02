@@ -86,3 +86,9 @@ pre{font:inherit;min-height:0;flex:1 1 0px;overflow:auto;margin:0;background:var
 #appDialog::backdrop{background:#0006}
 #appDialogMessage{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 #appDialog .actions{justify-content:flex-end;margin-top:18px}
+
+#archiveDialog { width: min(42rem, 90vw); max-height: 85vh; overflow: auto; }
+#archiveDialog summary { cursor: pointer; }
+#archiveResults { margin-block: 1em; }
+#archiveResults pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#archiveDialog .actions { margin-top: 1em; justify-content: flex-end; }

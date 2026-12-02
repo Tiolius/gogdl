@@ -4,7 +4,8 @@ type Bridge = {
 };
 type Game = [id: string, title: string, slug: string, size: number];
 type State = {
-  updatingApp: boolean; appUpdateStatus: string; busy: boolean; authenticating: boolean; signedIn: boolean; resume: boolean; free: string;
+  archiveRoot: string; archiveSizes: Record<string, number>; scanning: boolean;
+  availableVersion: string; updatingApp: boolean; appUpdateStatus: string; busy: boolean; authenticating: boolean; signedIn: boolean; resume: boolean; free: string;
   awaitingLogin: boolean; loginStatus: string; catalogStatus: string; queue: [string, string][]; queueGeneration: number; log: string;
 };
 type Value = string | boolean;
@@ -41,6 +42,12 @@ let state: State | undefined;
 
 const russian: Record<string, string> = {
   "Save your settings first.": "Сначала сохраните настройки.",
+  "Connect existing archive": "Подключить существующий архив", "Open archive": "Открыть архив",
+  "Show folder": "Показать папку",
+  "Archive scan": "Результаты проверки архива", "Use archive in place": "Использовать архив на месте",
+  "Add missing files to queue": "Добавить недостающие файлы в очередь", "Scanning…": "Проверка…",
+  "Recognized": "Распознанные", "Missing": "Недостающие", "Unknown": "Неизвестные", "Unverifiable": "Непроверяемые",
+  "New version available": "Доступна новая версия",
   "Cancel": "Отмена", "Continue": "Продолжить", "OK": "ОК",
   "GOG game catalog": "Каталог игр GOG",
   "Settings": "Настройки", "Updates": "Обновления", "Refresh catalog": "Обновить каталог",
@@ -201,7 +208,8 @@ function size(bytes: number) {
 }
 
 function refreshSelection() {
-  const total = games.reduce((sum, game) => sum + (selected.has(game[0]) ? game[3] : 0), 0);
+  const archiveBytes = Array.from(selected).reduce((sum, id) => sum + (state?.archiveSizes?.[id] ?? 0), 0);
+  const total = games.reduce((sum, game) => sum + (selected.has(game[0]) ? game[3] : 0), archiveBytes);
   const free = tr("Free disk space: ") + translate(state?.free ?? "…");
   get("queueSize").textContent = tr("Selected size: ") + size(total) + " · " + free;
   get("gameSize").textContent = tr("Game size: ") + (selectedGame ? size(selectedGame[3]) : "—") + " · " + free;
@@ -237,9 +245,25 @@ function renderState(next: State) {
   const old = state;
   state = next;
   if (old && old.queueGeneration !== next.queueGeneration) selected.clear();
+  button("scanArchive").disabled = next.busy || !games.length;
+  button("scanArchive").textContent = tr(next.scanning ? "Scanning…" : "Connect existing archive");
+  button("openArchive").hidden = !next.archiveRoot;
+  button("openArchive").title = next.archiveRoot;
   button("update").disabled = next.busy;
   button("settings").disabled = next.busy && !next.authenticating;
-  button("stop").disabled = !next.busy || next.authenticating || next.updatingApp;
+  button("stop").disabled = !next.busy || next.scanning || next.authenticating || next.updatingApp;
+  const badge = button("releaseBadge");
+  const release = next.availableVersion;
+  badge.hidden = !release;
+  badge.disabled = button("settings").disabled;
+  const notice = get("releaseNotice");
+  notice.hidden = !release;
+  if (release) {
+    notice.textContent = tr("New version available") + " " + release;
+    badge.title = notice.textContent;
+    badge.setAttribute("aria-label", notice.textContent);
+    get("releaseNumber").textContent = release;
+  }
   button("updateApp").disabled = next.busy;
   get("appUpdateStatus").textContent = translate(next.appUpdateStatus);
   get("catalogStatus").textContent = translate(next.catalogStatus);
@@ -462,6 +486,10 @@ button("showGames").onclick = () => {
   else matches.hidden = true;
 };
 button("theme").onclick = () => send("theme");
+button("releaseBadge").onclick = () => {
+  activeTab = "Версия";
+  button("settings").click();
+};
 button("settings").onclick = () => {
   if (!settings) return;
   get("preferences").hidden = false;
@@ -497,6 +525,15 @@ button("updateApp").onclick = async () => {
 button("back").onclick = closeSettings;
 button("save").onclick = () => send("settings", draft);
 button("update").onclick = () => send("update");
+const archiveDialog = get<HTMLDialogElement>("archiveDialog");
+const queueMissing = get<HTMLInputElement>("queueMissing");
+button("scanArchive").onclick = () => send("scanArchive");
+button("openArchive").onclick = () => send("openArchive");
+button("cancelArchive").onclick = () => archiveDialog.close();
+button("attachArchive").onclick = () => {
+  send("attachArchive", queueMissing.checked);
+  archiveDialog.close();
+};
 button("openFolder").onclick = () => send("openFolder");
 button("stop").onclick = async () => {
   if (await showDialog(tr("Stop the current operation?"), "Stop")) send("stop");
@@ -507,6 +544,38 @@ button("downloadGame").onclick = () => { if (selectedGame) send("download", [sel
 bridge.addEventListener("message", event => {
   const {kind, data} = JSON.parse(event.data);
   if (kind === "state") renderState(data as State);
+  else if (kind === "archive" || kind === "archiveLibrary") {
+    const attached = kind === "archiveLibrary";
+    button("attachArchive").hidden = attached;
+    queueMissing.parentElement!.hidden = attached;
+    get("archiveTitle").textContent = tr(attached ? "Open archive" : "Archive scan");
+    get("archivePath").textContent = data.root;
+    const groups: [string, string[]][] = [
+      ["Recognized", data.recognized.map(([path, game, name]: string[]) => path + " → " + game + " / " + name)],
+      ["Missing", (data.missing ?? []).map(([game, name]: string[]) => game + " / " + name)],
+      ["Unknown", data.unknown], ["Unverifiable", data.unverifiable],
+    ];
+    get("archiveResults").replaceChildren(...groups.slice(0, attached ? 1 : groups.length).map(([title, rows]) => {
+      const detail = document.createElement("details");
+      const heading = document.createElement("summary");
+      heading.textContent = tr(title) + " (" + rows.length + ")";
+      const list = document.createElement("pre");
+      if (attached) {
+        detail.open = true;
+        rows.forEach((row, index) => {
+          const show = document.createElement("button");
+          show.textContent = tr("Show folder");
+          show.onclick = () => send("showArchiveFile", index);
+          list.append(row, " ", show, "\n");
+        });
+      } else list.textContent = rows.join("\n");
+      detail.append(heading, list);
+      return detail;
+    }));
+    queueMissing.checked = false;
+    queueMissing.disabled = !data.missing?.length;
+    archiveDialog.showModal();
+  }
   else if (kind === "catalog") {
     games = data as Game[];
     if (selectedGame) selectedGame = games.find(game => game[0] === selectedGame?.[0]);

@@ -10,6 +10,7 @@
 </head>
 <body class="app-window">
   <header><strong data-text="GOG game catalog">GOG game catalog</strong><div class="actions">
+    <button id="releaseBadge" class="primary" hidden><span class="material download-symbol" aria-hidden="true"></span><span id="releaseNumber"></span></button>
     <div id="languagePicker">
       <button id="language" type="button" title="Interface language" aria-label="Interface language" aria-expanded="false" aria-controls="languageOptions"><span class="material language-symbol" aria-hidden="true"></span></button>
       <div id="languageOptions" role="group" aria-label="Interface language" hidden>
@@ -45,6 +46,8 @@
     <section class="card log-card"><h2 data-text="Activity log">Activity log</h2><pre id="log" tabindex="0"></pre></section>
     <footer class="spread">
       <button id="stop" disabled><span class="material stop-symbol" aria-hidden="true"></span><span data-text="Stop">Stop</span></button>
+      <button id="scanArchive" data-text="Connect existing archive">Connect existing archive</button>
+      <button id="openArchive" data-text="Open archive" hidden>Open archive</button>
       <button id="openFolder"><span class="material folder-symbol" aria-hidden="true"></span><span data-text="Open project folder">Open project folder</span></button>
     </footer>
   </main>
@@ -59,12 +62,23 @@
           <dt data-text="Author">Author</dt><dd id="versionAuthor"></dd>
           <dt data-text="Version date">Version date</dt><dd><time id="versionDate"></time></dd>
         </dl>
+        <p id="releaseNotice" role="status" hidden></p>
         <button id="updateApp" class="primary"><span class="material refresh-symbol" aria-hidden="true"></span><span data-text="Update">Update</span></button>
         <p id="appUpdateStatus" class="muted" role="status"></p>
       </section>
       <footer id="settingsFooter"><button id="save" class="primary" data-text="Save">Save</button></footer>
     </section>
   </main>
+  <dialog id="archiveDialog" class="card" aria-labelledby="archiveTitle">
+    <h2 id="archiveTitle" data-text="Archive scan">Archive scan</h2>
+    <p id="archivePath"></p>
+    <div id="archiveResults"></div>
+    <label><input id="queueMissing" type="checkbox"> <span data-text="Add missing files to queue">Add missing files to queue</span></label>
+    <div class="actions">
+      <button id="cancelArchive" data-text="Cancel" autofocus>Cancel</button>
+      <button id="attachArchive" class="primary" data-text="Use archive in place">Use archive in place</button>
+    </div>
+  </dialog>
   <dialog id="appDialog" class="card" aria-labelledby="appDialogMessage">
     <p id="appDialogMessage"></p>
     <div class="actions">
