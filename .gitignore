@@ -43,3 +43,4 @@
 /tests/*
 !/tests/test_archive.py
 !/tests/test_release_retention.py
+!/tests/test_navigation.py
