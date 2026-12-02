@@ -44,8 +44,15 @@
       <div class="spread"><p id="gameSize" class="metric"></p></div>
     </section>
     <section class="card log-card"><h2 data-text="Activity log">Activity log</h2><pre id="log" tabindex="0"></pre></section>
+    <section id="scanPanel" class="card" hidden>
+      <div class="spread"><strong id="scanStage"></strong><button id="cancelScan" data-text="Cancel">Cancel</button></div>
+      <p id="scanCounts"></p>
+      <progress id="scanBar" aria-labelledby="scanStage"></progress>
+      <p id="scanFile"></p>
+    </section>
     <footer class="spread">
       <button id="stop" disabled><span class="material stop-symbol" aria-hidden="true"></span><span data-text="Stop">Stop</span></button>
+      <label><input type="checkbox" id="fullScan"> <span data-text="Full verification">Full verification</span></label>
       <button id="scanArchive" data-text="Connect existing archive">Connect existing archive</button>
       <button id="openArchive" data-text="Open archive" hidden>Open archive</button>
       <button id="openFolder"><span class="material folder-symbol" aria-hidden="true"></span><span data-text="Open project folder">Open project folder</span></button>
@@ -72,6 +79,7 @@
   <dialog id="archiveDialog" class="card" aria-labelledby="archiveTitle">
     <h2 id="archiveTitle" data-text="Archive scan">Archive scan</h2>
     <p id="archivePath"></p>
+    <p id="scanMetrics" class="muted"></p>
     <div id="archiveResults"></div>
     <label><input id="queueMissing" type="checkbox"> <span data-text="Add missing files to queue">Add missing files to queue</span></label>
     <div class="actions">

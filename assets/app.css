@@ -92,3 +92,7 @@ pre{font:inherit;min-height:0;flex:1 1 0px;overflow:auto;margin:0;background:var
 #archiveResults { margin-block: 1em; }
 #archiveResults pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 #archiveDialog .actions { margin-top: 1em; justify-content: flex-end; }
+
+#scanPanel progress { width: 100%; accent-color: var(--accent); }
+#scanFile { overflow-wrap: anywhere; }
+#home footer { flex-wrap: wrap; }
