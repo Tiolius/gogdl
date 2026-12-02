@@ -18,6 +18,7 @@ __url__ = 'https://github.com/kalanyr/gogrepoc'
 # imports
 import unicodedata
 import os
+import ntpath
 import sys
 import threading
 import logging
@@ -34,6 +35,7 @@ import codecs
 import io
 import datetime
 import shutil
+import stat
 import xml.etree.ElementTree
 import copy
 import logging.handlers
@@ -45,6 +47,7 @@ import platform
 import locale
 import zlib
 from fnmatch import fnmatch
+from pathlib import Path, PureWindowsPath
 import email.utils
 import signal
 import psutil
@@ -2600,10 +2603,111 @@ def cmd_import(src_dir, dest_dir,os_list,lang_list,skipextras,skipids,ids,skipga
                     if changed:
                         save_manifest(gamesdb)
 
+def checked_download_path(path, device):
+    metadata = path.lstat()
+    if (metadata.st_dev != device or stat.S_ISLNK(metadata.st_mode)
+            or getattr(metadata, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise OSError("Cannot replace a download containing a link or mount: {}".format(path))
+    return metadata
+
+
+def reclaimable_download_bytes(path, device):
+    metadata = checked_download_path(path, device)
+    if stat.S_ISDIR(metadata.st_mode):
+        return sum(reclaimable_download_bytes(child, device) for child in path.iterdir())
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+        return 0
+    if hasattr(metadata, "st_blocks"):
+        return metadata.st_blocks * 512
+    # Logical sizes can overstate the space reclaimed from compressed or sparse files.
+    if getattr(metadata, "st_file_attributes", 0) & (stat.FILE_ATTRIBUTE_COMPRESSED | stat.FILE_ATTRIBUTE_SPARSE_FILE):
+        return 0
+    return metadata.st_size
+
+
+def downloaded_game_id(folder, device):
+    info_path = folder / INFO_FILENAME
+    try:
+        metadata = checked_download_path(info_path, device)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(metadata.st_mode):
+        return None
+    with info_path.open(encoding="utf-8", errors="replace") as info_file:
+        match = re.search(r"^game id\.+\s+(\d+)\s*$", info_file.read(8192), re.MULTILINE)
+    return match.group(1) if match else None
+
+
+def prepare_replacement_download(savedir, game, catalog, files, skipfiles, limit):
+    sizes = {}
+    for entry in files:
+        if entry.name and entry.size is not None and not check_skip_file(entry.name, skipfiles):
+            sizes[entry.name] = max(sizes.get(entry.name, 0), entry.size)
+    if not sizes:
+        raise ValueError("No downloadable files match the current settings.")
+    required = sum(sizes.values())
+    if limit is not None and required > limit:
+        raise ValueError("The game exceeds the configured download limit.")
+
+    # Resolve the chosen destination once. Only inspect game folders below it.
+    root = Path(savedir).resolve(strict=True)
+    device = root.stat().st_dev
+    reserved = {ORPHAN_DIR_NAME, DOWNLOADING_DIR_NAME, PROVISIONAL_DIR_NAME, IMAGES_DIR_NAME}
+    others = {os.path.normcase(other.get("folder_name") or other.title)
+              for other in catalog if other.id != game.id}
+    name = game.folder_name
+    if os.path.normcase(name) in others:
+        raise ValueError("More than one game uses the download folder: {}".format(name))
+    names = [name]
+    previous = game.get("old_folder_name", game.get("old_title"))
+    if previous and os.path.normcase(previous) not in others | {os.path.normcase(name)}:
+        names.append(previous)
+    for candidate in names:
+        windows_reserved = (ntpath.isreserved(candidate) if hasattr(ntpath, "isreserved")
+                            else PureWindowsPath(candidate).is_reserved())
+        if (not candidate or candidate.endswith((".", " ")) or candidate.casefold() in reserved
+                or any(char in candidate for char in '/\\:*?"<>|') or windows_reserved):
+            raise ValueError("Invalid game download folder: {}".format(candidate))
+
+    folders = []
+    downloading = root / DOWNLOADING_DIR_NAME
+    for parent in (downloading, downloading / PROVISIONAL_DIR_NAME, root):
+        try:
+            parent_info = checked_download_path(parent, device)
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISDIR(parent_info.st_mode):
+            raise OSError("Download location is not a directory: {}".format(parent))
+        for candidate in (names if parent == root else [name]):
+            path = parent / candidate
+            try:
+                folder_info = checked_download_path(path, device)
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISDIR(folder_info.st_mode):
+                raise OSError("Game download location is not a directory: {}".format(path))
+            if parent == root:
+                owner = downloaded_game_id(path, device)
+                if candidate != name and owner != str(game.id):
+                    continue
+                if owner is not None and owner != str(game.id):
+                    raise OSError("Download folder belongs to a different game: {}".format(path))
+            folders.append(path)
+    reclaimed = sum(reclaimable_download_bytes(path, device) for path in folders)
+    if shutil.disk_usage(root).free + reclaimed < required:
+        raise OSError("Not enough disk space for this game after removing the previous download.")
+    for path in folders:
+        info("Removing previous game download: {}".format(path))
+        shutil.rmtree(path)
+    if folders and shutil.disk_usage(root).free < required:
+        raise OSError("Not enough free disk space for this game.")
+
+
 def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,skipgalaxy,skipstandalone,skipshared, skipfiles,covers,backgrounds,skippreallocation,clean_old_images,downloadLimit = None):
     sizes, rates, errors = {}, {}, {}
     work = Queue()  # build a list of work items
     work_provisional = Queue()  # build a list of work items for provisional
+    replace = not dryrun and os.environ.get('GOGDL_REPLACE_DOWNLOAD') == '1'
 
     if not dryrun:
         downloadSession = makeGOGSession()    
@@ -2622,7 +2726,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
     if ids:
         formattedIds =  ', '.join(map(str, ids))
         info("downloading games with id(s): {%s}" % formattedIds)
-        downloadItems = [item for item in items if item.title in ids or str(item.id) in ids]
+        downloadItems = [item for item in items if str(item.id) in ids or (not replace and item.title in ids)]
         items = downloadItems
         
 
@@ -2647,7 +2751,13 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
             error('no game found')      
         exit(1)
 
-    handle_game_renames(savedir,items,dryrun)
+    if replace:
+        if not ids or len(items) != 1:
+            error("A clean download requires exactly one game ID.")
+            raise SystemExit(1)
+        savedir = os.path.realpath(savedir)
+    else:
+        handle_game_renames(savedir,items,dryrun)
 
     #writable_items = load_manifest() #Load unchanged item list, so we don't save the filtering stuff.
     all_items_by_id = {}
@@ -2671,7 +2781,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
     provisionaldir = os.path.join(downloadingdir,PROVISIONAL_DIR_NAME )
     orphandir =  os.path.join(savedir, ORPHAN_DIR_NAME)  
     
-    if os.path.isdir(downloadingdir):
+    if not replace and os.path.isdir(downloadingdir):
         info ("Cleaning up " + downloadingdir)
         for cur_dir in sorted(os.listdir(downloadingdir)):
             cur_fulldir = os.path.join(downloadingdir, cur_dir)
@@ -2698,7 +2808,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
                                     if not dryrun:
                                         os.remove(os.path.join(downloadingdir, cur_dir, cur_dir_file))
 
-    if os.path.isdir(provisionaldir):
+    if not replace and os.path.isdir(provisionaldir):
         info ("Cleaning up " +  provisionaldir)
         for cur_dir in sorted(os.listdir(provisionaldir)):
             cur_fulldir = os.path.join(provisionaldir, cur_dir)
@@ -2741,9 +2851,6 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
         item_downloaddir = os.path.join(downloadingdir, item.folder_name)
         item_provisionaldir =os.path.join(provisionaldir, item.folder_name)
         item_orphandir = os.path.join(orphandir,item.folder_name)
-        if not dryrun:
-            if not os.path.isdir(item_homedir):
-                os.makedirs(item_homedir)
                 
         try:
             _ = item.galaxyDownloads
@@ -2800,6 +2907,16 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
         downloadslangs = [game_item for game_item in filtered_sharedDownloads if game_item.lang in valid_langs]
         filtered_sharedDownloads = downloadslangs
 
+
+        game_files = filtered_downloads + filtered_galaxyDownloads + filtered_sharedDownloads + filtered_extras
+        if replace:
+            try:
+                prepare_replacement_download(savedir, item, all_items, game_files, skipfiles, downloadLimit)
+            except (OSError, ValueError) as exc:
+                error("Could not prepare a clean download: {}".format(exc))
+                raise SystemExit(1)
+        if not dryrun:
+            os.makedirs(item_homedir, exist_ok=True)
 
         # Generate and save a game info text file
         if not dryrun:
@@ -2968,7 +3085,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
             if not os.path.exists(images_dir_name):
                 os.makedirs(images_dir_name)
             try:
-                if len(item.bg_urls) != 0 and backgrounds:
+                if backgrounds and item.bg_urls:
                     images_old_bg_url_dir_name = os.path.join(images_dir_name,"bg_url")
                     modified_image_orphandir =  image_orphandir  
                     if (platform.system() == "Windows" and sys.version_info[0] < 3): #Work around for rmtree not handling long path names on 2.7 + Windows
@@ -2994,7 +3111,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
                         warn("Could not download background image")
                     
             except AttributeError:
-                if item.bg_url != '' and backgrounds:
+                if backgrounds and item.get("bg_url"):
                     try:
                         download_image_from_item_key(item,"bg_url",images_dir_name,image_orphandir,clean_old_images)
                     except KeyboardInterrupt:
@@ -3003,7 +3120,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
                     except Exception:
                         warn("Could not download background image")
                 
-            if item.image_url != '' and covers:
+            if covers and item.get("image_url"):
                 try:
                     download_image_from_item_key(item,"image_url",images_dir_name,image_orphandir,clean_old_images)
                 except KeyboardInterrupt:
@@ -3017,7 +3134,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
  
 
         # Populate queue with all files to be downloaded
-        for game_item in filtered_downloads + filtered_galaxyDownloads + filtered_sharedDownloads + filtered_extras:
+        for game_item in game_files:
             if game_item.name is None:
                 continue  # no game name, usually due to 404 during file fetch
 
@@ -3525,7 +3642,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
         save_manifest(work_writable_items)
 
     
-    for dir in os.listdir(downloading_root_dir):
+    for dir in ([items[0].folder_name] if replace else os.listdir(downloading_root_dir)):
         if dir != PROVISIONAL_DIR_NAME:
             testdir= os.path.join(downloading_root_dir,dir)
             if os.path.isdir(testdir):
@@ -3535,7 +3652,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
                     except Exception:
                         pass
 
-    for dir in os.listdir(provisional_root_dir):
+    for dir in ([items[0].folder_name] if replace else os.listdir(provisional_root_dir)):
         testdir= os.path.join(provisional_root_dir,dir)
         if os.path.isdir(testdir):
             if not os.listdir(testdir):
