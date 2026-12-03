@@ -31,7 +31,7 @@ const russian = {
     "Catalog": "Каталог", "Games": "Игры", "GOG catalog": "Каталог GOG",
     "Add to queue": "В очередь", "Download queue": "Очередь загрузок",
     "Enter a title or game ID": "Введите название или ID игры",
-    "No matches": "Совпадений нет", "Showing the first 5 matches": "Показаны первые 5 совпадений",
+    "No matches": "Совпадений нет", "Catalog is empty": "Каталог пуст",
     "Cancel": "Отмена", "Continue": "Продолжить", "OK": "ОК",
     "GOG game catalog": "Каталог игр GOG",
     "Settings": "Настройки", "Updates": "Обновления", "Refresh catalog": "Обновить каталог",
@@ -174,7 +174,7 @@ function localizePage() {
     document.querySelectorAll("[data-text]").forEach(element => {
         element.textContent = tr(element.dataset.text ?? "");
     });
-    for (const [id, label] of [["queue", "Updates list"], ["tabs", "Settings sections"], ["search", "Search by title or ID"]]) {
+    for (const [id, label] of [["toggleGames", "Show games"], ["matches", "Games"], ["queue", "Updates list"], ["tabs", "Settings sections"], ["search", "Search by title or ID"]]) {
         get(id).setAttribute("aria-label", tr(label));
     }
     search.placeholder = tr("Search by title or ID");
@@ -304,39 +304,66 @@ function renderState(next) {
     refreshSelection();
     refreshAccount();
 }
-function showMatches(query) {
-    const filter = query.trim().toLocaleLowerCase();
-    const filtered = filter ? games.filter(([id, title, slug]) => id.includes(filter) || title.toLocaleLowerCase().includes(filter) || slug.toLocaleLowerCase().includes(filter)) : [];
-    const exact = filtered.findIndex(([id]) => id === filter);
+const picker = get("gamePicker");
+let options = [];
+let activeOption = -1;
+function positionMenu() {
+    if (matches.hidden)
+        return;
+    const box = picker.getBoundingClientRect();
+    const viewport = get("home").getBoundingClientRect();
+    const below = viewport.bottom - box.bottom;
+    const above = box.top - viewport.top;
+    const flip = below < 144 && above > below;
+    picker.classList.toggle("above", flip);
+    matches.style.setProperty("--room", Math.max(0, (flip ? above : below) - 4) + "px");
+}
+function closeMenu() {
+    matches.hidden = true;
+    picker.classList.remove("open", "above");
+    search.setAttribute("aria-expanded", "false");
+    search.removeAttribute("aria-activedescendant");
+    activeOption = -1;
+}
+function choose(index) {
+    selectedGame = options[index];
+    search.value = selectedGame[1];
+    closeMenu();
+    search.focus();
+    refreshSelection();
+}
+function openMenu() {
+    const filter = search.value.trim().toLocaleLowerCase();
+    options = games.filter(([id, title, slug]) => id.includes(filter) || title.toLocaleLowerCase().includes(filter) || slug.toLocaleLowerCase().includes(filter));
+    const exact = options.findIndex(([id]) => id === filter);
     if (exact > 0)
-        filtered.unshift(...filtered.splice(exact, 1));
-    const hint = get("searchHint");
-    hint.textContent = tr(!filter ? "Enter a title or game ID" : !filtered.length ? "No matches" : filtered.length > 5 ? "Showing the first 5 matches" : "");
-    hint.hidden = !hint.textContent;
-    matches.replaceChildren(...filtered.slice(0, 5).map(game => {
-        const option = document.createElement("button");
+        options.unshift(...options.splice(exact, 1));
+    activeOption = -1;
+    search.removeAttribute("aria-activedescendant");
+    matches.replaceChildren(...options.map((game, index) => {
+        const row = document.createElement("div");
+        row.id = "game-option-" + index;
+        row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", "false");
         const title = document.createElement("span");
         title.textContent = game[1];
         const amount = document.createElement("small");
         amount.textContent = size(game[3]);
-        option.append(title, amount);
-        option.setAttribute("aria-pressed", String(selectedGame?.[0] === game[0]));
-        option.onclick = () => {
-            selectedGame = game;
-            matches.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
-            option.setAttribute("aria-pressed", "true");
-            refreshSelection();
-        };
-        option.onkeydown = event => {
-            if (event.key !== "ArrowDown" && event.key !== "ArrowUp")
-                return;
-            event.preventDefault();
-            const sibling = event.key === "ArrowDown" ? option.nextElementSibling : option.previousElementSibling;
-            sibling?.focus();
-        };
-        return option;
+        row.append(title, amount);
+        row.onclick = () => choose(index);
+        return row;
     }));
-    matches.hidden = !filtered.length;
+    if (!options.length) {
+        const empty = document.createElement("p");
+        empty.setAttribute("role", "status");
+        empty.textContent = tr(games.length ? "No matches" : "Catalog is empty");
+        matches.append(empty);
+    }
+    matches.hidden = false;
+    matches.scrollTop = 0;
+    picker.classList.add("open");
+    search.setAttribute("aria-expanded", "true");
+    positionMenu();
 }
 function renderSettings() {
     if (!settings)
@@ -491,12 +518,64 @@ function closeSettings() {
     navigate(previousPage);
     get("sidebar").querySelector('[aria-current="page"]')?.focus();
 }
-search.oninput = () => { selectedGame = undefined; showMatches(search.value); refreshSelection(); };
-search.onkeydown = event => {
-    if (event.key === "ArrowDown") {
+search.onclick = () => { if (matches.hidden)
+    openMenu(); };
+search.oninput = () => { selectedGame = undefined; openMenu(); refreshSelection(); };
+button("toggleGames").onclick = () => {
+    search.focus();
+    if (matches.hidden)
+        openMenu();
+    else
+        closeMenu();
+};
+matches.addEventListener("wheel", event => {
+    if (!event.ctrlKey && ((event.deltaY < 0 && matches.scrollTop <= 0) ||
+        (event.deltaY > 0 && Math.ceil(matches.scrollTop + matches.clientHeight) >= matches.scrollHeight))) {
         event.preventDefault();
-        matches.querySelector("button")?.focus();
     }
+}, { passive: false });
+matches.onmousedown = event => { if (event.target.closest('[role="option"]'))
+    event.preventDefault(); };
+picker.addEventListener("focusout", event => {
+    if (!picker.contains(event.relatedTarget))
+        closeMenu();
+});
+document.addEventListener("pointerdown", event => { if (!picker.contains(event.target))
+    closeMenu(); });
+window.addEventListener("resize", positionMenu);
+get("home").addEventListener("scroll", positionMenu);
+search.onkeydown = event => {
+    if (event.isComposing)
+        return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        if (matches.hidden)
+            openMenu();
+        if (!options.length)
+            return;
+        matches.children[activeOption]?.setAttribute("aria-selected", "false");
+        const down = event.key === "ArrowDown";
+        activeOption = down ? Math.min(activeOption + 1, options.length - 1)
+            : activeOption < 0 ? options.length - 1 : Math.max(0, activeOption - 1);
+        const row = matches.children[activeOption];
+        row.setAttribute("aria-selected", "true");
+        search.setAttribute("aria-activedescendant", row.id);
+        const offset = row.offsetTop;
+        if (offset < matches.scrollTop)
+            matches.scrollTop = offset;
+        else if (offset + row.offsetHeight > matches.scrollTop + matches.clientHeight)
+            matches.scrollTop = offset + row.offsetHeight - matches.clientHeight;
+    }
+    else if (!matches.hidden && event.key === "Escape") {
+        event.preventDefault();
+        closeMenu();
+    }
+    else if (!matches.hidden && event.key === "Enter" && activeOption >= 0) {
+        event.preventDefault();
+        choose(activeOption);
+    }
+    else if (event.key === "Tab")
+        closeMenu();
 };
 document.addEventListener("click", event => {
     if (!languageOptions.hidden && !languagePicker.contains(event.target))
@@ -568,14 +647,16 @@ bridge.addEventListener("message", event => {
         games = data;
         if (selectedGame)
             selectedGame = games.find(game => game[0] === selectedGame?.[0]);
-        showMatches(search.value);
+        if (!matches.hidden)
+            openMenu();
         refreshSelection();
     }
     else if (kind === "settings" || kind === "settingsSaved") {
         settings = data;
         localizePage();
         get("pageHeading").textContent = tr(pageTitles[currentPage]);
-        showMatches(search.value);
+        if (!matches.hidden)
+            openMenu();
         if (state) {
             lastLog = "";
             renderState(state);
