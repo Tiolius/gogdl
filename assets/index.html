@@ -9,7 +9,7 @@
   <script type="module" src="app.js"></script>
 </head>
 <body class="app-window">
-  <aside><strong class="brand">GOGDL</strong><nav id="sidebar">
+  <aside><nav id="sidebar">
       <button id="navCatalog" data-page="home" aria-controls="home" aria-current="page"><span class="material catalog-symbol" aria-hidden="true"></span><span data-text="Catalog">Catalog</span></button>
       <button id="settings" data-page="preferences" aria-controls="preferences"><span class="material settings-symbol" aria-hidden="true"></span><span data-text="Settings">Settings</span></button>
     </nav></aside>
@@ -28,14 +28,14 @@
     <section class="card search-card">
       <div class="spread search-heading"><h2 data-text="Games">Games</h2><button id="update" class="primary"><span class="material refresh-symbol" aria-hidden="true"></span><span data-text="Refresh catalog">Refresh catalog</span></button></div>
       <div class="actions">
-        <div class="field">
-          <input id="search" type="search" placeholder="Search by title or ID" autocomplete="off" aria-label="Search by title or ID">
+        <div class="field" id="gamePicker">
+          <input id="search" role="combobox" aria-expanded="false" aria-controls="matches" aria-autocomplete="list" type="search" placeholder="Search by title or ID" autocomplete="off" aria-label="Search by title or ID">
+          <button id="toggleGames" type="button" tabindex="-1" aria-label="Show games" aria-controls="matches"><span class="material expand-symbol" aria-hidden="true"></span></button>
+          <div id="matches" role="listbox" aria-label="Games" hidden></div>
         </div>
         <button id="enqueueGame" disabled data-text="Add to queue">Add to queue</button>
         <button id="downloadGame" class="primary" disabled><span class="material download-symbol" aria-hidden="true"></span><span data-text="Download game">Download game</span></button>
       </div>
-      <div id="matches" hidden></div>
-      <p id="searchHint" class="muted" role="status"></p>
       <div class="spread"><p id="gameSize" class="metric"></p></div>
     </section>
 
