@@ -23,15 +23,16 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from gogdl_updater import available_release, download_update
 from gogdl_settings import DOWNLOAD_FIELDS, LOG_FIELDS, UPDATE_FIELDS, cli_options, language_codes, load_settings, save_settings, validate_settings
 
-APP_VERSION = "0.10.0"
+APP_VERSION = "0.10.1"
 APP_AUTHOR = "Evered"
-APP_VERSION_DATE = "2026-12-03"
+APP_VERSION_DATE = "2026-12-10"
 PROJECT = Path(__file__).resolve().parent
 CLI = PROJECT / "gogrepoc.py"
 SETTINGS = PROJECT / "gogdl-settings.json"
 FIELD_GROUPS = {"Каталог": UPDATE_FIELDS, "Загрузка": DOWNLOAD_FIELDS, "Журнал": LOG_FIELDS}
 FIELDS = (*UPDATE_FIELDS, *DOWNLOAD_FIELDS, *LOG_FIELDS)
 RESUME_PROMPT = "(D)iscard incompatible manifest or (A)bort? (D/d/A/a): "
+PARTIAL_UPDATE_EXIT = 3
 
 
 def callback_code(url, expected_state):
@@ -79,7 +80,12 @@ def read_process(process, events):
             while "\n" in pending:
                 line, pending = pending.split("\n", 1)
                 match = re.search(r"\| GOGDL_UPDATE (\d+) (\S+)\s*$", line)
-                events.put(("game", match.groups()) if match else ("log", line))
+                if match:
+                    events.put(("game", match.groups()))
+                elif line.rstrip().endswith("| GOGDL_UPDATE_RESUMING"):
+                    events.put(("resumingUpdate", True))
+                else:
+                    events.put(("log", line))
             if pending.endswith(RESUME_PROMPT):
                 pending = ""
                 events.put(("resume", True))
@@ -104,6 +110,7 @@ class Backend:
         self.catalog_status = "Чтение каталога…"
         self.pending = {}
         self.checked = {}
+        self.resuming_update = False
         self.process = None
         self.action = ""
         self.queue_generation = 0
@@ -266,8 +273,9 @@ class Backend:
         return True
 
     def update(self):
-        self.checked = {}
-        self.start(["update", *cli_options(UPDATE_FIELDS, self.settings)])
+        if self.start(["update", *cli_options(UPDATE_FIELDS, self.settings)]):
+            self.checked = {}
+            self.resuming_update = False
 
     def enqueue(self, game_id):
         if self.process or self.authenticating or self.updating_app:
@@ -456,6 +464,8 @@ class Backend:
                 self.logs.append(value)
             elif kind == "game":
                 self.checked[value[0]] = value[1]
+            elif kind == "resumingUpdate":
+                self.resuming_update = True
             elif kind == "catalog":
                 self.catalog, self.catalog_status = value
                 self.messages.append(("catalog", self.catalog_info()))
@@ -499,7 +509,11 @@ class Backend:
                     self.messages.append(("showSignInComplete", state))
             elif kind == "exit":
                 success = value == 0 and not self.stopped
-                self.status = "Остановлено" if self.stopped else f"Процесс завершён · код {value}"
+                partial_update = self.action == "update" and value == PARTIAL_UPDATE_EXIT and not self.stopped
+                if partial_update:
+                    self.status = "Обновление каталога завершено частично. Повторите обновление."
+                else:
+                    self.status = "Остановлено" if self.stopped else f"Процесс завершён · код {value}"
                 self.logs.append(self.status)
                 if self.process.stdin:
                     try:
@@ -508,8 +522,11 @@ class Backend:
                         pass
                 self.process = None
                 self.resume = False
-                if self.action == "update" and success:
-                    self.pending = self.checked
+                if self.action == "update" and (success or partial_update):
+                    if partial_update or self.resuming_update:
+                        self.pending.update(self.checked)
+                    else:
+                        self.pending = self.checked
                     self.queue_generation += 1
                     self.load_catalog()
                 elif self.current:

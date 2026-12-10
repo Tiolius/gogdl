@@ -263,6 +263,7 @@ IMAGES_DIR_NAME = '!images'
 ORPHAN_DIR_EXCLUDE_LIST = [ORPHAN_DIR_NAME,DOWNLOADING_DIR_NAME,IMAGES_DIR_NAME, MD5_DIR_NAME, '!misc', ]
 ORPHAN_FILE_EXCLUDE_LIST = [INFO_FILENAME, SERIAL_FILENAME]
 RESUME_SAVE_THRESHOLD = 50
+PARTIAL_UPDATE_EXIT = 3
 
 MANIFEST_SYNTAX_VERSION = 1
 RESUME_MANIFEST_SYNTAX_VERSION = 1 
@@ -2241,6 +2242,8 @@ def cmd_update(os_list, lang_list, skipknown, updateonly, partial, ids, skipids,
     
     if (needresume):
         info('incomplete update detected, resuming...')
+        if os.environ.get('GOGDL_REPORT_UPDATES') == '1':
+            info('GOGDL_UPDATE_RESUMING')
         save_os_list = os_list
         os_list = resumeprops['os_list']        
         save_lang_list = lang_list
@@ -2450,7 +2453,8 @@ def cmd_update(os_list, lang_list, skipknown, updateonly, partial, ids, skipids,
     save_resume_manifest(resumedb)                    
     
     resumedbInitLength = len(resumedb)
-    for item in sorted(items, key=lambda item: item.title):
+    for pending_item in sorted(items, key=lambda item: item.title):
+        item = copy.deepcopy(pending_item)
         api_url  = GOG_ACCOUNT_URL
         api_url += "/gameDetails/{}.json".format(item.id)
         
@@ -2524,6 +2528,10 @@ def cmd_update(os_list, lang_list, skipknown, updateonly, partial, ids, skipids,
                     except Exception:
                         item[key] = item_json_data[key]
             # parse json data for downloads/extras/dlcs
+            downloads = dict(item_json_data['downloads'])
+            item.available_langs = {item.long_title: list(downloads)}
+            item.available_os_types = {item.long_title: {lang: list(platforms)
+                                                       for lang, platforms in downloads.items()}}
             product_context = AttrDict(product_id=item.id, download_links=None)
             filter_downloads(item.downloads, item_json_data['downloads'], lang_list, os_list,
                              md5xmls, updateSession, product_context)
@@ -2563,10 +2571,10 @@ def cmd_update(os_list, lang_list, skipknown, updateonly, partial, ids, skipids,
             if item.has_updates and os.environ.get('GOGDL_REPORT_UPDATES') == '1':
                 info('GOGDL_UPDATE %s %s', item.id, item.title)
         except Exception:
-            warn("The handled exception was:")
+            warn("Could not update {}. It will be retried on resume.".format(item.title))
             log_exception('error')
-            warn("End exception report.")        
-        resumedb.remove(item)    
+            continue
+        resumedb.remove(pending_item)
         if (updateonly or skipknown or (resumedbInitLength - len(resumedb)) % RESUME_SAVE_THRESHOLD == 0):
             save_manifest(gamesdb)                
             save_resume_manifest(resumedb)                
@@ -2589,8 +2597,11 @@ def cmd_update(os_list, lang_list, skipknown, updateonly, partial, ids, skipids,
     sorted_gamesdb =  sorted(gamesdb, key = lambda game : game.title)
     # save the manifest to disk
     save_manifest(sorted_gamesdb,update_md5_xml=md5xmls,delete_md5_xml=md5xmls)
-    resumeprop['complete'] = True    
-    save_resume_manifest(resumedb) 
+    resumeprop['complete'] = len(resumedb) == 1
+    save_resume_manifest(resumedb)
+    if not resumeprop['complete']:
+        warn("{} game(s) remain to be updated.".format(len(resumedb) - 1))
+        raise SystemExit(PARTIAL_UPDATE_EXIT)
     if (needresume):
         info('resume completed')
         if (resumemode != 'onlyresume'):

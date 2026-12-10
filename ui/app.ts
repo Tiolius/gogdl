@@ -114,6 +114,7 @@ const english: Record<string, string> = {
   "Получение токена GOG…": "Obtaining GOG token…",
   "Вход в GOG выполнен": "Signed in to GOG", "Не удалось получить токен GOG": "Could not obtain GOG token",
   "Остановлено": "Stopped", "Проверяем обновление GOGDL…": "Checking for a GOGDL update…",
+  "Обновление каталога завершено частично. Повторите обновление.": "The catalog was partially updated. Run the refresh again.",
   "Перезапускаем GOGDL…": "Restarting GOGDL…", "Установлена актуальная версия GOGDL": "GOGDL is up to date",
   "Для ОС и языков заполните либо список включения, либо список исключения.": "For each operating system or language filter, use either the inclusion or exclusion list.",
   "Для обновления заполните либо список выбранных игр, либо список исключений.": "For catalog refresh, use either the selected games or the exclusions list.",
