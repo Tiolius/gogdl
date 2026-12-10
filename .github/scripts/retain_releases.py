@@ -1,4 +1,4 @@
-"""Retain the three most recently published stable GOGDL releases."""
+"""Retain the three most recently published stable GogLibraryApp releases."""
 import argparse
 from datetime import datetime
 import hashlib
@@ -7,8 +7,8 @@ from pathlib import Path
 import subprocess
 from urllib.parse import quote
 
-REPO = "repos/Tiolius/gogdl"
-ASSET = "GOGDL-Windows-x64.zip"
+REPO = "repos/Tiolius/GogLibraryApp"
+ASSET = "GogLibraryApp-Windows-x64.zip"
 
 
 def gh(*args):

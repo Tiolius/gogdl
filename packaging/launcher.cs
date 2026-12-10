@@ -9,10 +9,10 @@ internal static class Launcher
     private static void Main()
     {
         string folder = AppDomain.CurrentDomain.BaseDirectory;
-        string python = Path.Combine(folder, ".gogdl-runtime", "pythonw.exe");
+        string python = Path.Combine(folder, ".goglibraryapp-runtime", "pythonw.exe");
         try
         {
-            Process.Start(new ProcessStartInfo(python, "\"gogdl_window.py\"")
+            Process.Start(new ProcessStartInfo(python, "\"goglibraryapp_window.py\"")
             {
                 WorkingDirectory = folder,
                 UseShellExecute = false,
@@ -21,7 +21,7 @@ internal static class Launcher
         }
         catch (Exception error)
         {
-            MessageBox.Show(error.Message, "GOGDL", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(error.Message, "GogLibraryApp", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 }

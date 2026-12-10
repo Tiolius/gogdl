@@ -16,8 +16,8 @@ class PreviewCleanupTests(unittest.TestCase):
         self.tag = "pr-18-" + self.sha[:12]
         self.row = dict(id=31, tag_name=self.tag, published_at="2026-12-01T09:00:00Z", draft=False,
                         prerelease=True, target_commitish=self.sha, author={"login": "github-actions[bot]"},
-                        name="GOGDL PR #18 (aaaaaaaaaaaa)",
-                        body="Portable Windows x64 preview for #18. Extract the ZIP and run GOGDL.exe.")
+                        name="GogLibraryApp PR #18 (aaaaaaaaaaaa)",
+                        body="Portable Windows x64 preview for #18. Extract the ZIP and run GogLibraryApp.exe.")
         self.pr = dict(number=18, state="closed", merged=True, merged_at="2026-12-01T10:00:00Z",
                        head=dict(ref="work", sha=self.sha, repo={"full_name": preview.NAME}),
                        base=dict(ref="main", repo={"full_name": preview.NAME}))
@@ -58,7 +58,7 @@ class PreviewCleanupTests(unittest.TestCase):
     def test_pr_and_tag_guards(self):
         for changes in (dict(state="open"), dict(merged=False), dict(merged_at=None),
                         dict(head=dict(self.pr["head"], ref="other")),
-                        dict(head=dict(self.pr["head"], repo={"full_name": "fork/gogdl"})),
+                        dict(head=dict(self.pr["head"], repo={"full_name": "fork/goglibraryapp"})),
                         dict(base=dict(self.pr["base"], ref="other"))):
             self.data["pulls/18"] = dict(self.pr, **changes)
             self.run_cleanup()

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>GOGDL</title>
+  <title>GogLibraryApp</title>
   <link rel="stylesheet" href="app.css">
   <style>
     body { display: grid; place-items: center; padding: 24px; }
@@ -16,9 +16,9 @@
 </head>
 <body>
   <main class="card">
-    <p class="app-name">GOGDL</p>
+    <p class="app-name">GogLibraryApp</p>
     <h1 id="heading">Signed in to GOG</h1>
-    <p id="message" class="muted">You can now close this tab and return to GOGDL.</p>
+    <p id="message" class="muted">You can now close this tab and return to GogLibraryApp.</p>
   </main>
   <script>
     const [language, theme] = location.hash.slice(1).split("-");
@@ -26,9 +26,9 @@
     if (language === "ru") {
       document.documentElement.lang = "ru";
       document.getElementById("heading").textContent = "Вход в GOG выполнен";
-      document.getElementById("message").textContent = "Теперь эту вкладку можно закрыть и вернуться в GOGDL.";
+      document.getElementById("message").textContent = "Теперь эту вкладку можно закрыть и вернуться в GogLibraryApp.";
     }
-    document.title = document.getElementById("heading").textContent + " · GOGDL";
+    document.title = document.getElementById("heading").textContent + " · GogLibraryApp";
   </script>
 </body>
 </html>

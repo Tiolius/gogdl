@@ -12,12 +12,12 @@ import threading
 from ctypes import wintypes
 from pathlib import Path
 
-from gogdl_backend import Backend, PROJECT
-from gogdl_updater import ensure_runtime, install_and_restart, restart
+from goglibraryapp_backend import Backend, PROJECT
+from goglibraryapp_updater import ensure_runtime, install_and_restart, restart
 
-HOME = "https://gogdl.local/index.html"
-INSTANCE_NAME = r"Local\Tiolius.GOGDL.3C4D3DAB"
-WINDOW_MARKER = "Tiolius.GOGDL.MainWindow.3C4D3DAB"
+HOME = "https://goglibraryapp.local/index.html"
+INSTANCE_NAME = r"Local\Tiolius.GogLibraryApp.3C4D3DAB"
+WINDOW_MARKER = "Tiolius.GogLibraryApp.MainWindow.3C4D3DAB"
 
 
 def installed_chrome():
@@ -117,13 +117,13 @@ foreach ($window in $windows) {
                         if (-not $confirmation) {
                             [Console]::WriteLine($address)
                         } elseif ($address -cmatch $statePattern -and -not $pattern.Current.IsReadOnly) {
-                            if ([GogdlForeground]::GetForegroundWindow() -ne [IntPtr][long]$window) { continue }
+                            if ([GogLibraryAppForeground]::GetForegroundWindow() -ne [IntPtr][long]$window) { continue }
                             $element.SetFocus()
-                            if ([GogdlForeground]::GetForegroundWindow() -ne [IntPtr][long]$window -or
+                            if ([GogLibraryAppForeground]::GetForegroundWindow() -ne [IntPtr][long]$window -or
                                 -not [System.Windows.Automation.AutomationElement]::FocusedElement.Equals($element) -or
                                 $pattern.Current.Value -cnotmatch $statePattern) { continue }
                             $pattern.SetValue($confirmation)
-                            if ([GogdlForeground]::GetForegroundWindow() -eq [IntPtr][long]$window -and
+                            if ([GogLibraryAppForeground]::GetForegroundWindow() -eq [IntPtr][long]$window -and
                                 [System.Windows.Automation.AutomationElement]::FocusedElement.Equals($element) -and
                                 $pattern.Current.Value -ceq $confirmation) {
                                 [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
@@ -153,7 +153,7 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 
-public static class GogdlForeground {
+public static class GogLibraryAppForeground {
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
 }
@@ -208,7 +208,7 @@ def show_sign_in_complete(state, language, theme):
     try:
         run_browser_address_script(windows, setup)
     except RuntimeError:
-        pass  # GOGDL already confirms that the token was saved.
+        pass  # GogLibraryApp already confirms that the token was saved.
 
 
 def mark_main_window(handle, present):
@@ -344,8 +344,8 @@ def run():
         def label(english, russian):
             return russian if language == "ru" else english
         form = Form()
-        form.Text = "GOGDL"
-        icon_path = PROJECT / "assets" / "gogdl.ico"
+        form.Text = "GogLibraryApp"
+        icon_path = PROJECT / "assets" / "goglibraryapp.ico"
         icon = Icon(str(icon_path)) if icon_path.is_file() else None
         if icon is not None:
             form.Icon = icon
@@ -385,7 +385,7 @@ def run():
         view.Dock = DockStyle.Fill
         view.DefaultBackgroundColor = Color.FromArgb(27, 26, 34) if backend.settings["theme"] == "dark" else Color.FromArgb(253, 253, 253)
         properties = CoreWebView2CreationProperties()
-        properties.UserDataFolder = str(PROJECT / ".gogdl-profile")
+        properties.UserDataFolder = str(PROJECT / ".goglibraryapp-profile")
         view.CreationProperties = properties
         form.Controls.Add(view)
 
@@ -471,12 +471,12 @@ def run():
 
         def initialized(_sender, args):
             if not args.IsSuccess:
-                MessageBox.Show(label("Could not start Microsoft Edge WebView2.", "Не удалось запустить Microsoft Edge WebView2."), "GOGDL")
+                MessageBox.Show(label("Could not start Microsoft Edge WebView2.", "Не удалось запустить Microsoft Edge WebView2."), "GogLibraryApp")
                 form.Close()
                 return
             core = view.CoreWebView2
             core.SetVirtualHostNameToFolderMapping(
-                "gogdl.local", str(PROJECT / "assets"), CoreWebView2HostResourceAccessKind.Deny
+                "goglibraryapp.local", str(PROJECT / "assets"), CoreWebView2HostResourceAccessKind.Deny
             )
             core.Settings.AreDevToolsEnabled = False
             core.Settings.AreDefaultContextMenusEnabled = True
@@ -514,15 +514,15 @@ def run():
 
         def closing(_sender, args):
             if backend.updating_app and pending_update is None:
-                MessageBox.Show(label("Please wait for the update check.", "Подождите завершения проверки обновления."), "GOGDL")
+                MessageBox.Show(label("Please wait for the update check.", "Подождите завершения проверки обновления."), "GogLibraryApp")
                 args.Cancel = True
                 return
             if backend.authenticating and not backend.login_state:
-                MessageBox.Show(label("Please wait for GOG sign-in to finish.", "Подождите завершения входа в GOG."), "GOGDL")
+                MessageBox.Show(label("Please wait for GOG sign-in to finish.", "Подождите завершения входа в GOG."), "GogLibraryApp")
                 args.Cancel = True
                 return
             if backend.process and backend.process.poll() is None:
-                if MessageBox.Show(label("Stop the current operation?", "Остановить текущую операцию?"), "GOGDL",
+                if MessageBox.Show(label("Stop the current operation?", "Остановить текущую операцию?"), "GogLibraryApp",
                                    MessageBoxButtons.YesNo) != DialogResult.Yes:
                     args.Cancel = True
                     return
@@ -532,7 +532,7 @@ def run():
                 backend.save(window_geometry=f"{bounds.Width}x{bounds.Height}+{bounds.X}+{bounds.Y}",
                              window_maximized=form.WindowState == FormWindowState.Maximized)
             except OSError:
-                MessageBox.Show(label("Could not save the window position.", "Не удалось сохранить положение окна."), "GOGDL")
+                MessageBox.Show(label("Could not save the window position.", "Не удалось сохранить положение окна."), "GogLibraryApp")
             backend.cancel_login()
             timer.Stop()
 
@@ -562,7 +562,7 @@ def run():
             install_and_restart(PROJECT, pending_update)
         except (OSError, ValueError) as error:
             message = "Не удалось установить обновление." if language == "ru" else "Could not install the update."
-            MessageBox.Show(f"{message}\n\n{error}", "GOGDL")
+            MessageBox.Show(f"{message}\n\n{error}", "GogLibraryApp")
             restart(PROJECT)
 
 
@@ -571,5 +571,5 @@ if __name__ == "__main__":
         run_single_instance()
     except Exception as error:
         ctypes.windll.user32.MessageBoxW(
-            None, f"Could not start GOGDL.\n\n{error}", "GOGDL", 0x10,
+            None, f"Could not start GogLibraryApp.\n\n{error}", "GogLibraryApp", 0x10,
         )

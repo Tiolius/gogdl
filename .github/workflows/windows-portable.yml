@@ -1,4 +1,4 @@
-name: Windows portable build
+name: GogLibraryApp Windows build
 
 on:
   pull_request:
@@ -34,8 +34,8 @@ jobs:
         id: version
         shell: powershell
         run: |
-          if ((Get-Content -Raw gogdl_backend.py) -notmatch '(?m)^APP_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"\r?$') {
-              throw 'Could not find the GOGDL version.'
+          if ((Get-Content -Raw goglibraryapp_backend.py) -notmatch '(?m)^APP_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"\r?$') {
+              throw 'Could not find the GogLibraryApp version.'
           }
           [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "number=$($Matches[1])`n")
       - name: Build and smoke-test the portable package
@@ -43,8 +43,8 @@ jobs:
         run: .\packaging\build-windows.ps1
       - uses: actions/upload-artifact@v6
         with:
-          name: gogdl-windows-${{ github.run_attempt }}
-          path: dist/GOGDL-Windows-x64.zip
+          name: goglibraryapp-windows-${{ github.run_attempt }}
+          path: dist/GogLibraryApp-Windows-x64.zip
           if-no-files-found: error
 
   release:
@@ -63,7 +63,7 @@ jobs:
           sparse-checkout: .github/scripts
       - uses: actions/download-artifact@v7
         with:
-          name: gogdl-windows-${{ github.run_attempt }}
+          name: goglibraryapp-windows-${{ github.run_attempt }}
       - name: Publish the Windows release
         id: publish
         env:
@@ -90,9 +90,9 @@ jobs:
               echo "Tag $tag points to $tagged_commit, not the built commit $COMMIT." >&2
               exit 1
             fi
-            gh release create "$tag" GOGDL-Windows-x64.zip --verify-tag --title "GOGDL $tag" --generate-notes
+            gh release create "$tag" GogLibraryApp-Windows-x64.zip --verify-tag --title "GogLibraryApp $tag" --generate-notes
           else
-            gh release create "$tag" GOGDL-Windows-x64.zip --target "$COMMIT" --title "GOGDL $tag" --generate-notes
+            gh release create "$tag" GogLibraryApp-Windows-x64.zip --target "$COMMIT" --title "GogLibraryApp $tag" --generate-notes
           fi
           echo "created=true" >> "$GITHUB_OUTPUT"
       - name: Verify uploaded ZIP and retain the three newest stable releases
@@ -100,7 +100,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
-        run: python3 .github/scripts/retain_releases.py --apply --published-tag "v$VERSION" --artifact GOGDL-Windows-x64.zip
+        run: python3 .github/scripts/retain_releases.py --apply --published-tag "v$VERSION" --artifact GogLibraryApp-Windows-x64.zip
 
   reconcile-previews:
     needs: release
