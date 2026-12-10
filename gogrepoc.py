@@ -1917,12 +1917,12 @@ def process_argv(argv):
 # Commands
 # --------
 def login_event(kind, **details):
-    if os.environ.get('GOGDL_LOGIN_PIPE') == '1':
-        print("GOGDL_LOGIN " + json.dumps({"kind": kind, **details}), flush=True)
+    if os.environ.get('GOGLIBRARYAPP_LOGIN_PIPE') == '1':
+        print("GOGLIBRARYAPP_LOGIN " + json.dumps({"kind": kind, **details}), flush=True)
 
 
 def login_input(prompt, kind):
-    if os.environ.get('GOGDL_LOGIN_PIPE') == '1':
+    if os.environ.get('GOGLIBRARYAPP_LOGIN_PIPE') == '1':
         login_event(kind)
         return input()
     return input(prompt)
@@ -2023,7 +2023,7 @@ def cmd_login(user, passwd):
     if login_data['user'] is None:
         login_data['user'] = login_input("Username: ", "username")
     if login_data['passwd'] is None:
-        if os.environ.get('GOGDL_LOGIN_PIPE') == '1':
+        if os.environ.get('GOGLIBRARYAPP_LOGIN_PIPE') == '1':
             login_data['passwd'] = login_input("Password: ", "password")
         else:
             login_data['passwd'] = getpass.getpass()
@@ -2061,7 +2061,7 @@ def cmd_login(user, passwd):
     if loginForm is None or login_token is None or not login_token.get('value') or loginForm.findall(
         './/div[@class="g-recaptcha form__recaptcha"]'
     ):
-        if os.environ.get('GOGDL_LOGIN_PIPE') == '1':
+        if os.environ.get('GOGLIBRARYAPP_LOGIN_PIPE') == '1':
             login_event("login_form_unavailable")
             return False
         if loginForm is None:
@@ -2242,8 +2242,8 @@ def cmd_update(os_list, lang_list, skipknown, updateonly, partial, ids, skipids,
     
     if (needresume):
         info('incomplete update detected, resuming...')
-        if os.environ.get('GOGDL_REPORT_UPDATES') == '1':
-            info('GOGDL_UPDATE_RESUMING')
+        if os.environ.get('GOGLIBRARYAPP_REPORT_UPDATES') == '1':
+            info('GOGLIBRARYAPP_UPDATE_RESUMING')
         save_os_list = os_list
         os_list = resumeprops['os_list']        
         save_lang_list = lang_list
@@ -2568,8 +2568,8 @@ def cmd_update(os_list, lang_list, skipknown, updateonly, partial, ids, skipids,
                 gamesdb[item_idx] = item
             else:
                 gamesdb.append(item)
-            if item.has_updates and os.environ.get('GOGDL_REPORT_UPDATES') == '1':
-                info('GOGDL_UPDATE %s %s', item.id, item.title)
+            if item.has_updates and os.environ.get('GOGLIBRARYAPP_REPORT_UPDATES') == '1':
+                info('GOGLIBRARYAPP_UPDATE %s %s', item.id, item.title)
         except Exception:
             warn("Could not update {}. It will be retried on resume.".format(item.title))
             log_exception('error')
@@ -2872,7 +2872,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
     sizes, rates, errors = {}, {}, {}
     work = Queue()  # build a list of work items
     work_provisional = Queue()  # build a list of work items for provisional
-    replace = not dryrun and os.environ.get('GOGDL_REPLACE_DOWNLOAD') == '1'
+    replace = not dryrun and os.environ.get('GOGLIBRARYAPP_REPLACE_DOWNLOAD') == '1'
 
     if not dryrun:
         downloadSession = makeGOGSession()    
@@ -3353,7 +3353,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
             
             if downloadLimit is not None and ((sum(sizes.values()) + game_item.size) > downloadLimit):
                 info('     skip       %s (size %s would exceed download limit (%s/%s) )' % (game_item.name, megs(game_item.size),megs(sum(sizes.values())),megs(downloadLimit)))
-                if os.environ.get('GOGDL_STRICT_DOWNLOAD') == '1':
+                if os.environ.get('GOGLIBRARYAPP_STRICT_DOWNLOAD') == '1':
                     errors.setdefault(dest_file, [])
                 continue
 
@@ -3828,7 +3828,7 @@ def cmd_download(savedir, skipextras,skipids, dryrun, ids,os_list, lang_list,ski
                 except Exception:
                     pass
                     
-    if os.environ.get('GOGDL_STRICT_DOWNLOAD') == '1' and (errors or not work.empty()):
+    if os.environ.get('GOGLIBRARYAPP_STRICT_DOWNLOAD') == '1' and (errors or not work.empty()):
         error('one or more downloads did not complete')
         raise SystemExit(1)
 
@@ -4403,7 +4403,7 @@ def main(args):
     stime = datetime.datetime.now()
 
     if args.command == 'login':
-        if os.environ.get('GOGDL_LOGIN_PIPE') == '1':
+        if os.environ.get('GOGLIBRARYAPP_LOGIN_PIPE') == '1':
             try:
                 success = cmd_login(None, None)
             except requests.HTTPError as exc:

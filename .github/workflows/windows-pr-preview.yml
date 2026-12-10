@@ -2,7 +2,7 @@ name: Publish Windows PR preview
 
 on:
   workflow_run:
-    workflows: [Windows portable build]
+    workflows: [GogLibraryApp Windows build]
     types: [completed]
 
 permissions: {}
@@ -47,7 +47,7 @@ jobs:
         if: steps.preview.outputs.tag != ''
         uses: actions/download-artifact@v7
         with:
-          name: gogdl-windows-${{ github.event.workflow_run.run_attempt }}
+          name: goglibraryapp-windows-${{ github.event.workflow_run.run_attempt }}
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
       - name: Publish the ZIP without executing it
@@ -61,11 +61,11 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" GOGDL-Windows-x64.zip --clobber
+            gh release upload "$TAG" GogLibraryApp-Windows-x64.zip --clobber
           else
-            gh release create "$TAG" GOGDL-Windows-x64.zip --target "$HEAD_SHA" \
-              --title "GOGDL PR #$PR_NUMBER (${HEAD_SHA:0:12})" --prerelease --latest=false \
-              --notes "Portable Windows x64 preview for #$PR_NUMBER. Extract the ZIP and run GOGDL.exe."
+            gh release create "$TAG" GogLibraryApp-Windows-x64.zip --target "$HEAD_SHA" \
+              --title "GogLibraryApp PR #$PR_NUMBER (${HEAD_SHA:0:12})" --prerelease --latest=false \
+              --notes "Portable Windows x64 preview for #$PR_NUMBER. Extract the ZIP and run GogLibraryApp.exe."
           fi
 
   # A PR can merge while its ZIP is uploading, after the main build has swept releases.

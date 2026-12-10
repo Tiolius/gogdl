@@ -6,7 +6,7 @@ from unittest.mock import patch
 from pathlib import Path
 import unittest
 
-from gogdl_backend import Backend
+from goglibraryapp_backend import Backend
 
 try:
     from playwright.sync_api import sync_playwright
@@ -127,7 +127,7 @@ class LegacySettingsTests(unittest.TestCase):
             sample.write_bytes(b"installer")
             saved = json.dumps({"language": "ru", "archive_root": directory, "archive_matches": [sample.name]})
             path.write_text(saved, encoding="utf-8")
-            with patch("gogdl_backend.SETTINGS", path):
+            with patch("goglibraryapp_backend.SETTINGS", path):
                 backend = Backend()
             self.assertEqual(backend.settings["language"], "ru")
             self.assertNotIn("archive_root", backend.settings)
@@ -145,7 +145,7 @@ class DownloadLifecycleTests(unittest.TestCase):
             cli.write_text("import time\nprint('fixture progress', flush=True)\ntime.sleep(10)", encoding="utf-8")
             backend.settings["destination"] = directory
             backend.enqueue("7")
-            with patch("gogdl_backend.CLI", cli):
+            with patch("goglibraryapp_backend.CLI", cli):
                 backend.download(["7"], batch=True)
                 try:
                     deadline = time.monotonic() + 3

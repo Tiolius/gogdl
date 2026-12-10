@@ -5,12 +5,12 @@
 !/README.md
 !/LICENSE-gogrepoc.txt
 !/requirements.txt
-!/Setup-GOGDL.cmd
-!/Start-GOGDL.cmd
-!/gogdl_backend.py
-!/gogdl_settings.py
-!/gogdl_window.py
-!/gogdl_updater.py
+!/Setup-GogLibraryApp.cmd
+!/Start-GogLibraryApp.cmd
+!/goglibraryapp_backend.py
+!/goglibraryapp_settings.py
+!/goglibraryapp_window.py
+!/goglibraryapp_updater.py
 !/gogrepoc.py
 !/ui/
 !/assets/
@@ -21,7 +21,7 @@
 !/assets/app.css
 !/assets/app.js
 !/assets/index.html
-!/assets/gogdl.ico
+!/assets/goglibraryapp.ico
 !/assets/sign-in-complete.html
 !/assets/Inter-Bold.ttf
 !/assets/Inter-Regular.ttf

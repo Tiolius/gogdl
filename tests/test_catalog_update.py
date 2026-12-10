@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import gogdl_backend as desktop
+import goglibraryapp_backend as desktop
 import gogrepoc as cli
 
 
@@ -42,7 +42,7 @@ class CatalogUpdateTests(unittest.TestCase):
         original_dir = Path.cwd()
         with TemporaryDirectory() as temporary, patch.object(cli, "request", side_effect=request), \
                 patch.object(cli, "makeGOGSession"), patch.object(cli, "log_exception"), \
-                patch.dict(os.environ, {"GOGDL_REPORT_UPDATES": "1"}):
+                patch.dict(os.environ, {"GOGLIBRARYAPP_REPORT_UPDATES": "1"}):
             os.chdir(temporary)
             try:
                 cli.save_manifest([cli.AttrDict(id=102, title="game-102", long_title="Game 102",
@@ -83,10 +83,10 @@ class CatalogUpdateTests(unittest.TestCase):
             backend.poll()
 
         with patch.object(backend, "load_catalog") as load_catalog:
-            finish(b"12:00:00 | GOGDL_UPDATE 101 game-101\n", cli.PARTIAL_UPDATE_EXIT)
+            finish(b"12:00:00 | GOGLIBRARYAPP_UPDATE 101 game-101\n", cli.PARTIAL_UPDATE_EXIT)
             self.assertEqual(set(backend.pending), {"99", "101"})
             self.assertIn("Обновление каталога завершено частично", backend.snapshot()["log"])
             backend.checked = {}
-            finish(b"12:01:00 | GOGDL_UPDATE_RESUMING\n12:01:01 | GOGDL_UPDATE 102 game-102\n", 0)
+            finish(b"12:01:00 | GOGLIBRARYAPP_UPDATE_RESUMING\n12:01:01 | GOGLIBRARYAPP_UPDATE 102 game-102\n", 0)
             self.assertEqual(set(backend.pending), {"99", "101", "102"})
             self.assertEqual(load_catalog.call_count, 2)

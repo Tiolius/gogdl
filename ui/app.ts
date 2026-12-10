@@ -54,7 +54,7 @@ const russian: Record<string, string> = {
   "Download game": "Скачать игру", "Reading catalog…": "Чтение каталога…", "Activity log": "Журнал выполнения",
   "Open project folder": "Открыть папку проекта", "Stop": "Остановить",
   "Back": "Назад", "Settings sections": "Разделы настроек", "Interface language": "Язык интерфейса",
-  "GOGDL version": "Версия GOGDL", "Author": "Автор", "Version date": "Дата версии", "Save": "Сохранить",
+  "GogLibraryApp version": "Версия GogLibraryApp", "Author": "Автор", "Version date": "Дата версии", "Save": "Сохранить",
   "Update": "Обновить", "Updates list": "Список обновлений",
   "Search by title or ID": "Поиск по названию или ID", "Show games": "Показать список игр",
   "Light theme": "Светлая тема", "Dark theme": "Тёмная тема",
@@ -70,7 +70,7 @@ const russian: Record<string, string> = {
   "Sign in with browser": "Войти через браузер", "Cancel sign-in": "Отменить вход",
   "Remove the password saved by an older version": "Удалить пароль, сохранённый в прежней версии",
   "Browse…": "Обзор…", "Stop the current operation?": "Остановить текущую операцию?",
-  "Install the update from GitHub main and restart GOGDL?": "Установить обновление из ветки main на GitHub и перезапустить GOGDL?",
+  "Install the update from GitHub main and restart GogLibraryApp?": "Установить обновление из ветки main на GitHub и перезапустить GogLibraryApp?",
 };
 const english: Record<string, string> = {
   "Аккаунт GOG": "GOG account", "Каталог": "Catalog", "Загрузка": "Downloads",
@@ -99,7 +99,7 @@ const english: Record<string, string> = {
   "Не записывать вывод в gogrepo.log": "Disable writing to gogrepo.log", "Показывать отладочные сообщения": "Show debug messages",
   "Вход отменён": "Sign-in canceled", "Готово к запуску": "Ready",
   "Не удалось открыть браузер": "Could not open a browser",
-  "Войдите в GOG в браузере. Приложение получит токен автоматически": "Sign in to GOG in your browser. GOGDL will obtain the token automatically",
+  "Войдите в GOG в браузере. Приложение получит токен автоматически": "Sign in to GOG in your browser. GogLibraryApp will obtain the token automatically",
   "Не удалось отследить завершение входа в браузере": "Could not detect completed sign-in in the browser",
   "Время ожидания входа истекло": "Sign-in timed out",
   "Введите токен доступа GOG или JSON с токеном.": "Enter a GOG access token or token JSON.",
@@ -113,9 +113,9 @@ const english: Record<string, string> = {
   "Выберите существующую папку загрузки в настройках.": "Choose an existing download folder in Settings.",
   "Получение токена GOG…": "Obtaining GOG token…",
   "Вход в GOG выполнен": "Signed in to GOG", "Не удалось получить токен GOG": "Could not obtain GOG token",
-  "Остановлено": "Stopped", "Проверяем обновление GOGDL…": "Checking for a GOGDL update…",
+  "Остановлено": "Stopped", "Проверяем обновление GogLibraryApp…": "Checking for a GogLibraryApp update…",
   "Обновление каталога завершено частично. Повторите обновление.": "The catalog was partially updated. Run the refresh again.",
-  "Перезапускаем GOGDL…": "Restarting GOGDL…", "Установлена актуальная версия GOGDL": "GOGDL is up to date",
+  "Перезапускаем GogLibraryApp…": "Restarting GogLibraryApp…", "Установлена актуальная версия GogLibraryApp": "GogLibraryApp is up to date",
   "Для ОС и языков заполните либо список включения, либо список исключения.": "For each operating system or language filter, use either the inclusion or exclusion list.",
   "Для обновления заполните либо список выбранных игр, либо список исключений.": "For catalog refresh, use either the selected games or the exclusions list.",
   "Задержка должна быть неотрицательной, а лимит — положительным числом.": "Enter a nonnegative delay and a positive limit.",
@@ -126,7 +126,7 @@ const englishPrefixes: [string, string][] = [
   ["Ошибка запуска: ", "Launch error: "],
   ["Процесс завершён · код ", "Process finished · exit code "],
   ["Не удалось прочитать настройки: ", "Could not read settings: "],
-  ["Не удалось обновить GOGDL: ", "Could not update GOGDL: "],
+  ["Не удалось обновить GogLibraryApp: ", "Could not update GogLibraryApp: "],
   ["Неизвестные коды: ", "Unknown codes: "],
 ];
 
@@ -605,7 +605,7 @@ button("updateApp").onclick = async () => {
     void showDialog(tr("Save your settings first."));
     return;
   }
-  if (await showDialog(tr("Install the update from GitHub main and restart GOGDL?"), "Update") && !state?.busy) {
+  if (await showDialog(tr("Install the update from GitHub main and restart GogLibraryApp?"), "Update") && !state?.busy) {
     button("updateApp").disabled = true;
     send("updateApplication");
   }

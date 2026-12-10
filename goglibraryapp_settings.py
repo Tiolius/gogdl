@@ -101,7 +101,7 @@ def load_settings(path, defaults_only=False):
 
 def save_settings(path, settings):
     stream = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
-                                         prefix="gogdl-settings-", suffix=".tmp", delete=False)
+                                         prefix="goglibraryapp-settings-", suffix=".tmp", delete=False)
     temporary = Path(stream.name)
     try:
         with stream:

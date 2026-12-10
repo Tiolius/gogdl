@@ -1,4 +1,4 @@
-"""Preview merged GOGDL PR release cleanup. Pass --apply to delete verified release IDs."""
+"""Preview merged GogLibraryApp PR release cleanup. Pass --apply to delete verified release IDs."""
 import argparse
 import json
 import re
@@ -31,8 +31,8 @@ def identity(row):
     sha = row.get("target_commitish", "")
     if (not re.fullmatch(r"[0-9a-f]{40}", sha) or not sha.startswith(prefix)
             or row.get("author", {}).get("login") != "github-actions[bot]"
-            or row.get("name") != f"GOGDL PR #{number} ({prefix})"
-            or row.get("body") != f"Portable Windows x64 preview for #{number}. Extract the ZIP and run GOGDL.exe."):
+            or row.get("name") != f"GogLibraryApp PR #{number} ({prefix})"
+            or row.get("body") != f"Portable Windows x64 preview for #{number}. Extract the ZIP and run GogLibraryApp.exe."):
         return None
     return int(number), tag, sha
 

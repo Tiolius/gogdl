@@ -16,18 +16,19 @@ from pathlib import Path
 from urllib.request import urlopen
 from zipfile import ZipFile
 
-ARCHIVE_URL = "https://codeload.github.com/Tiolius/gogdl/zip/refs/heads/main"
+REPOSITORY = "Tiolius/GogLibraryApp"
+ARCHIVE_URL = f"https://codeload.github.com/{REPOSITORY}/zip/refs/heads/main"
 MAX_SIZE = 32 * 1024 * 1024
 ROOT_FILES = {
-    "gogdl_backend.py", "gogdl_settings.py", "gogdl_updater.py", "gogdl_window.py",
-    "gogrepoc.py", "Start-GOGDL.cmd", "Setup-GOGDL.cmd", "requirements.txt",
+    "goglibraryapp_backend.py", "goglibraryapp_settings.py", "goglibraryapp_updater.py", "goglibraryapp_window.py",
+    "gogrepoc.py", "Start-GogLibraryApp.cmd", "Setup-GogLibraryApp.cmd", "requirements.txt",
     "README.md", "LICENSE-gogrepoc.txt",
 }
 REQUIRED = ROOT_FILES | {"assets/index.html", "assets/app.css", "assets/app.js"}
 
 
 def available_release(installed):
-    url = "https://api.github.com/repos/Tiolius/gogdl/releases/latest"
+    url = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
     try:
         with urlopen(url, timeout=5) as response:
             release = json.loads(response.read(256 * 1024))
@@ -99,7 +100,7 @@ def download_update(project):
 
 
 def ensure_runtime(project):
-    runtime = project / ".gogdl-runtime"
+    runtime = project / ".goglibraryapp-runtime"
     python = Path(sys.executable)
     if python.parent == runtime and (runtime / "pythonw.exe").is_file():
         return runtime
@@ -128,9 +129,9 @@ def ensure_runtime(project):
         )
         if result.returncode:
             details = "\n".join(result.stdout.strip().splitlines()[-12:])
-            raise OSError(f"Could not install GOGDL's Python dependencies.\n\n{details}")
+            raise OSError(f"Could not install GogLibraryApp's Python dependencies.\n\n{details}")
         if requirements.read_bytes() != contents:
-            raise OSError("requirements.txt changed during installation. Start GOGDL again.")
+            raise OSError("requirements.txt changed during installation. Start GogLibraryApp again.")
         try:
             staged.rename(dependencies)
         except OSError:
@@ -142,7 +143,7 @@ def ensure_runtime(project):
 def install_and_restart(project, files):
     """Apply the staged files after the application window has closed."""
     applied = []
-    work = Path(tempfile.mkdtemp(prefix=".gogdl-update-", dir=project))
+    work = Path(tempfile.mkdtemp(prefix=".goglibraryapp-update-", dir=project))
     keep_backup = False
     try:
         for index, data in enumerate(files.values()):
@@ -178,7 +179,7 @@ def install_and_restart(project, files):
 
 
 def restart(project):
-    subprocess.Popen([sys.executable, str(project / "gogdl_window.py")], cwd=project)
+    subprocess.Popen([sys.executable, str(project / "goglibraryapp_window.py")], cwd=project)
 
 
 if __name__ == "__main__":

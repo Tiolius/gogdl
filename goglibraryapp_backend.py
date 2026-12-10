@@ -20,15 +20,15 @@ from fnmatch import fnmatch
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from gogdl_updater import available_release, download_update
-from gogdl_settings import DOWNLOAD_FIELDS, LOG_FIELDS, UPDATE_FIELDS, cli_options, language_codes, load_settings, save_settings, validate_settings
+from goglibraryapp_updater import available_release, download_update
+from goglibraryapp_settings import DOWNLOAD_FIELDS, LOG_FIELDS, UPDATE_FIELDS, cli_options, language_codes, load_settings, save_settings, validate_settings
 
-APP_VERSION = "0.10.1"
+APP_VERSION = "0.10.2"
 APP_AUTHOR = "Evered"
 APP_VERSION_DATE = "2026-12-10"
 PROJECT = Path(__file__).resolve().parent
 CLI = PROJECT / "gogrepoc.py"
-SETTINGS = PROJECT / "gogdl-settings.json"
+SETTINGS = PROJECT / "goglibraryapp-settings.json"
 FIELD_GROUPS = {"Каталог": UPDATE_FIELDS, "Загрузка": DOWNLOAD_FIELDS, "Журнал": LOG_FIELDS}
 FIELDS = (*UPDATE_FIELDS, *DOWNLOAD_FIELDS, *LOG_FIELDS)
 RESUME_PROMPT = "(D)iscard incompatible manifest or (A)bort? (D/d/A/a): "
@@ -79,10 +79,10 @@ def read_process(process, events):
             pending += decoder.decode(chunk)
             while "\n" in pending:
                 line, pending = pending.split("\n", 1)
-                match = re.search(r"\| GOGDL_UPDATE (\d+) (\S+)\s*$", line)
+                match = re.search(r"\| GOGLIBRARYAPP_UPDATE (\d+) (\S+)\s*$", line)
                 if match:
                     events.put(("game", match.groups()))
-                elif line.rstrip().endswith("| GOGDL_UPDATE_RESUMING"):
+                elif line.rstrip().endswith("| GOGLIBRARYAPP_UPDATE_RESUMING"):
                     events.put(("resumingUpdate", True))
                 else:
                     events.put(("log", line))
@@ -96,7 +96,7 @@ def read_process(process, events):
 
 class Backend:
     def __init__(self, runtime=None):
-        self.runtime = runtime if runtime is not None else PROJECT / ".gogdl-runtime"
+        self.runtime = runtime if runtime is not None else PROJECT / ".goglibraryapp-runtime"
         self.events = queue.Queue()
         self.status = "Готово к запуску"
         try:
@@ -249,9 +249,9 @@ class Backend:
         if os.environ.get("PYTHONPATH"):
             runtime_path += os.pathsep + os.environ["PYTHONPATH"]
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=runtime_path)
-        env["GOGDL_REPORT_UPDATES" if action == "update" else "GOGDL_STRICT_DOWNLOAD"] = "1"
+        env["GOGLIBRARYAPP_REPORT_UPDATES" if action == "update" else "GOGLIBRARYAPP_STRICT_DOWNLOAD"] = "1"
         if action == "download":
-            env["GOGDL_REPLACE_DOWNLOAD"] = "1"
+            env["GOGLIBRARYAPP_REPLACE_DOWNLOAD"] = "1"
         try:
             self.process = subprocess.Popen(
                 [str(python), "-u", str(CLI), *args, *cli_options(LOG_FIELDS, self.settings)],
@@ -333,7 +333,7 @@ class Backend:
         if self.process or self.authenticating or self.updating_app:
             return
         self.updating_app = True
-        self.status = self.app_update_status = "Проверяем обновление GOGDL…"
+        self.status = self.app_update_status = "Проверяем обновление GogLibraryApp…"
         self.dirty = True
 
         def check():
@@ -481,14 +481,14 @@ class Backend:
                 self.available_version = value
             elif kind == "appUpdateError":
                 self.updating_app = False
-                self.status = self.app_update_status = f"Не удалось обновить GOGDL: {value}"
+                self.status = self.app_update_status = f"Не удалось обновить GogLibraryApp: {value}"
             elif kind == "appUpdate":
                 if value:
-                    self.status = self.app_update_status = "Перезапускаем GOGDL…"
+                    self.status = self.app_update_status = "Перезапускаем GogLibraryApp…"
                     self.messages.append(("restartWithUpdate", value))
                 else:
                     self.updating_app = False
-                    self.status = self.app_update_status = "Установлена актуальная версия GOGDL"
+                    self.status = self.app_update_status = "Установлена актуальная версия GogLibraryApp"
             elif kind == "browserCallback":
                 state, code, error = value
                 if self.login_state != state:

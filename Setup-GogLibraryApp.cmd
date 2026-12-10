@@ -3,9 +3,9 @@ setlocal
 cd /d "%~dp0"
 where python.exe >nul 2>&1
 if errorlevel 1 (
-    py -3 gogdl_updater.py
+    py -3 goglibraryapp_updater.py
 ) else (
-    python.exe gogdl_updater.py
+    python.exe goglibraryapp_updater.py
 )
 if errorlevel 1 (
     pause
